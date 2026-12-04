@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-03T05:54:46.307323",
-  "total_taps": 37,
+  "last_updated": "2026-12-04T06:34:58.942819",
+  "total_taps": 36,
   "rail_taps": [
     {
       "line": "Blue",
@@ -253,13 +253,6 @@
       "date": "2026-06-14T16:59:42+00:00",
       "location_route": "Blue-Lake_Wells",
       "original_location_route": "Blue-Lake_Wells"
-    },
-    {
-      "line": "Blue",
-      "station": "203 LaSalle",
-      "date": "2026-06-06T18:24:43+00:00",
-      "location_route": "Blue-203 LaSalle",
-      "original_location_route": "Blue-203 LaSalle"
     }
   ]
 }
