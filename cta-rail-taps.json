@@ -1,7 +1,14 @@
 {
-  "last_updated": "2026-12-10T21:38:16.585126",
-  "total_taps": 37,
+  "last_updated": "2026-12-11T22:40:14.821225",
+  "total_taps": 35,
   "rail_taps": [
+    {
+      "line": "Red",
+      "station": "Lake-Randolph",
+      "date": "2026-12-10T23:59:33+00:00",
+      "location_route": "Red-SS-Lake-Randolph",
+      "original_location_route": "Red-SS-Lake-Randolph"
+    },
     {
       "line": "Blue",
       "station": "O'Hare",
@@ -239,27 +246,6 @@
       "date": "2026-06-15T22:54:52+00:00",
       "location_route": "Blue-203 LaSalle",
       "original_location_route": "Blue-203 LaSalle"
-    },
-    {
-      "line": "Blue",
-      "station": "Chicago O'Hare",
-      "date": "2026-06-14T18:54:44+00:00",
-      "location_route": "Blue-Chicago_O'Hare",
-      "original_location_route": "Blue-Chicago_O'Hare"
-    },
-    {
-      "line": "Blue",
-      "station": "Damen O'Hare",
-      "date": "2026-06-14T18:21:46+00:00",
-      "location_route": "Blue-Damen_O'Hare",
-      "original_location_route": "Blue-Damen_O'Hare"
-    },
-    {
-      "line": "Blue",
-      "station": "Lake Wells",
-      "date": "2026-06-14T16:59:42+00:00",
-      "location_route": "Blue-Lake_Wells",
-      "original_location_route": "Blue-Lake_Wells"
     }
   ]
 }
