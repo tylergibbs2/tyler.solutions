@@ -102,17 +102,35 @@ dialog.oncancel = (e) => {
   e.preventDefault();
   dismiss();
 };
-dialog.onclick = (e) => {
-  if (e.target !== dialog) return;
+function outsideDialog(point) {
   const rect = dialog.getBoundingClientRect();
-  if (
-    e.clientX < rect.left ||
-    e.clientX > rect.right ||
-    e.clientY < rect.top ||
-    e.clientY > rect.bottom
-  )
-    dismiss();
+  return (
+    point.clientX < rect.left ||
+    point.clientX > rect.right ||
+    point.clientY < rect.top ||
+    point.clientY > rect.bottom
+  );
+}
+dialog.onclick = (e) => {
+  if (e.target === dialog && outsideDialog(e)) dismiss();
 };
+let backdropSwipe = false;
+dialog.addEventListener(
+  "touchstart",
+  (event) => {
+    backdropSwipe =
+      event.touches.length === 1 && outsideDialog(event.touches[0]);
+  },
+  { passive: true },
+);
+dialog.addEventListener(
+  "touchmove",
+  (event) => {
+    if (backdropSwipe && event.touches.length === 1 && event.cancelable)
+      event.preventDefault();
+  },
+  { passive: false },
+);
 function pause(value) {
   document.dispatchEvent(new Event("motionchange"));
   document.body.classList.toggle("paused", value);

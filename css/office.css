@@ -345,7 +345,21 @@ dialog {
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* Keep the office locked through the closing animation, until dialog.close(). */
+html:has(dialog[open]),
+body:has(dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body:has(dialog[open]) {
+  position: fixed;
+  inset: 0;
+}
+body:has(dialog[open]) main {
+  overflow: clip;
+}
 dialog::backdrop {
+  touch-action: pinch-zoom;
   background: transparent;
 }
 body:after {
