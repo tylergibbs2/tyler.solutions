@@ -25,7 +25,9 @@ function fit() {
 new ResizeObserver(fit).observe(scene);
 fit();
 function enableAudio() {
-  audio = new AudioContext();
+  const Context = window.AudioContext || window.webkitAudioContext;
+  audio = new Context();
+  audio.onstatechange = syncSound;
   const buffer = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate);
   const samples = buffer.getChannelData(0);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
@@ -39,14 +41,67 @@ function enableAudio() {
   rumble.connect(filter).connect(volume).connect(audio.destination);
   rumble.start();
 }
+let soundRequested = false;
+function syncSound() {
+  sound.setAttribute(
+    "aria-pressed",
+    String(soundRequested && audio?.state === "running"),
+  );
+}
+function setSession(type) {
+  // Safari can route Web Audio as ambient audio, which follows Silent Mode.
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = type;
+  } catch {
+    // Session selection is optional. Web Audio can still run without it.
+  }
+}
+async function startSound() {
+  soundRequested = true;
+  try {
+    setSession("playback");
+    if (!audio || audio.state === "closed") enableAudio();
+    // Resume directly in the activation handler, before yielding to the browser.
+    await audio.resume();
+  } catch (error) {
+    console.warn("Office audio could not resume", error);
+  }
+  syncSound();
+}
 sound.onclick = () => {
-  if (!audio) enableAudio();
-  sound.ariaPressed = String(sound.ariaPressed !== "true");
-  if (sound.ariaPressed === "true") audio.resume();
-  else audio.suspend();
+  if (audio?.state !== "running" || !soundRequested) {
+    startSound();
+    return;
+  }
+  soundRequested = false;
+  syncSound();
+  audio.suspend().then(() => {
+    if (!soundRequested) setSession("auto");
+  });
 };
+document.addEventListener("keydown", (event) => {
+  // Most phones keep hardware keys in the OS. Leave native volume handling intact.
+  if (
+    event.key === "AudioVolumeUp" &&
+    !event.repeat &&
+    sound.getAttribute("aria-pressed") === "false"
+  )
+    startSound();
+});
+document.addEventListener(
+  "click",
+  (event) => {
+    if (
+      soundRequested &&
+      audio?.state !== "running" &&
+      !sound.contains(event.target)
+    )
+      startSound();
+  },
+  true,
+);
 function clickSound() {
-  if (!audio || sound.ariaPressed !== "true") return;
+  if (!audio || !soundRequested) return;
   const tone = audio.createOscillator(),
     gain = audio.createGain(),
     now = audio.currentTime;
@@ -63,8 +118,10 @@ document.addEventListener("click", (event) => {
   dirty = true;
 });
 document.addEventListener("visibilitychange", () => {
-  if (audio && sound.ariaPressed === "true")
-    document.hidden ? audio.suspend() : audio.resume();
+  if (soundRequested && audio) {
+    if (document.hidden) audio.suspend();
+    else startSound();
+  }
   previous = 0;
 });
 lamp.onclick = () => {
@@ -75,7 +132,7 @@ const coffee = document.querySelector(".coffee");
 const message = document.querySelector("#break");
 let resetCoffee, previousNote;
 function ceramicTap() {
-  if (!audio || sound.ariaPressed !== "true") return;
+  if (!audio || !soundRequested) return;
   const now = audio.currentTime;
   for (const frequency of [1180, 1860, 3160]) {
     const tone = audio.createOscillator();
@@ -127,7 +184,7 @@ function train(ctx, layout, phase) {
   const reverse = phase % 34 >= 17;
   const progress = (phase % 17) / 8.6;
   const head = progress * (width + count * step);
-  if (volume) {
+  if (volume && audio.state === "running") {
     const fade = Math.min(1, Math.max(0, Math.min(progress, 1 - progress) * 5));
     const level = document.body.classList.contains("paused")
       ? 0

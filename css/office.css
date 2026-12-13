@@ -130,7 +130,15 @@ main {
 }
 #scene {
   position: absolute;
-  inset: 0;
+  /* Scale the entire stack together, including canvas and hit targets. */
+  --ratio: calc(1672 / 941);
+  --anchor: 0.76;
+  --horizontal: 0.63;
+  --scene-width: max(100vw, 100dvh * var(--ratio));
+  width: var(--scene-width);
+  height: calc(var(--scene-width) / var(--ratio));
+  left: calc((100vw - var(--scene-width)) * var(--horizontal));
+  top: calc((100dvh - var(--scene-width) / var(--ratio)) * var(--anchor));
 }
 canvas {
   width: 100%;
@@ -217,7 +225,8 @@ canvas {
     transform-origin: 65% 0;
   }
 }
-@media (max-height: 640px) and (min-aspect-ratio: 1/1), (min-aspect-ratio: 2/1) {
+@media (max-height: 640px) and (min-aspect-ratio: 1/1),
+  (min-aspect-ratio: 2/1) {
   #break {
     font-size: clamp(15px, 4dvh, 22px);
     width: fit-content;
@@ -237,9 +246,9 @@ canvas {
 }
 #close {
   margin-left: auto;
-  font: 300 29px system-ui;
-  background: #ffffff0f;
-  border-radius: 50%;
+  font: inherit;
+  white-space: nowrap;
+  padding: 0 5px;
 }
 h2 {
   font:
@@ -283,17 +292,12 @@ section button:after {
   font: 12px monospace;
   color: #a99eae;
 }
-@media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 1/1) {
+@media (max-aspect-ratio: 13/10) {
   #scene {
-    inset: -19% 0 -15%;
+    --ratio: calc(910 / 1728);
+    --anchor: 0.72;
+    --horizontal: 0.6;
   }
-}
-@media (min-aspect-ratio: 2/1) {
-  #scene {
-    inset: -6% 0 -7%;
-  }
-}
-@media (max-aspect-ratio: 1/1) {
   nav {
     padding: 0 2px;
   }
@@ -306,7 +310,7 @@ section button:after {
 [hidden] {
   display: none !important;
 }
-@media (max-aspect-ratio: 1/1) {
+@media (max-aspect-ratio: 13/10) {
   .coffee {
     min-width: 32px;
     min-height: 32px;
@@ -375,8 +379,8 @@ body.paused:after {
   text-align: center;
   font-size: 11px;
 }
-#close {
-  width: 44px;
+.bar #close:focus-visible {
+  outline-offset: -3px;
 }
 dialog[data-view="projects"] {
   width: min(880px, 94vw);
@@ -398,7 +402,13 @@ dialog[data-view="projects"] {
   padding: 2px 18px;
 }
 [data-view="projects"] #close {
-  background: none;
+  font:
+    600 14px ui-monospace,
+    monospace;
+  color: var(--gold);
+}
+[data-view="projects"] #close:hover {
+  color: white;
 }
 #projects {
   display: grid;
@@ -486,7 +496,9 @@ dialog[data-view="about"] {
   background: none;
   border-radius: 3px;
   color: #244c78;
-  font: 600 23px/1 Caveat, cursive;
+  font:
+    600 23px/1 Caveat,
+    cursive;
   transform: rotate(-3deg);
   outline-color: #78342b;
 }
@@ -614,7 +626,8 @@ dialog[data-view="about"] {
     padding: 0 8px;
   }
   #context {
-    font-size: 9px;
+    font-size: 11px;
+    text-align: left;
     letter-spacing: 0;
   }
   dialog[data-view="about"] {
@@ -684,7 +697,14 @@ dialog[data-view="stats"] {
   letter-spacing: 0;
 }
 [data-view="stats"] #close {
-  background: none;
+  font:
+    600 15px "Helvetica Neue",
+    Arial,
+    sans-serif;
+  color: #fff;
+}
+[data-view="stats"] #close:hover {
+  color: #9ddaff;
 }
 #stats h2 {
   display: flex;
@@ -739,7 +759,8 @@ dialog[data-view="stats"] {
 }
 @media (max-width: 500px) {
   [data-view="stats"] #context {
-    display: none;
+    text-align: left;
+    font-size: 11px;
   }
   #stats h2 {
     gap: 7px;

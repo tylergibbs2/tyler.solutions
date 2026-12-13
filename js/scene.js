@@ -83,7 +83,7 @@ const officeLayers = (() => {
     vineRight: "vine",
     shelf: "shelf",
   };
-  const media = matchMedia("(max-aspect-ratio:1/1)");
+  const media = matchMedia("(max-aspect-ratio:13/10)");
   const scene = document.querySelector("#scene");
   const lighting = scene.querySelector("#motion-layer");
   const layers = new Map();

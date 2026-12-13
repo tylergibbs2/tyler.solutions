@@ -14,7 +14,11 @@ let closing = false,
 function reveal(id) {
   document.body.classList.add("reading");
   dialog.dataset.view = id;
-  closeButton.textContent = id === "about" ? "Close" : "×";
+  closeButton.textContent = {
+    about: "Close",
+    projects: "[ exit ]",
+    stats: "← Back",
+  }[id];
   document.querySelector("#context").textContent = titles[id];
   for (const section of dialog.querySelectorAll("section"))
     section.hidden = section.id !== id;

@@ -4,7 +4,7 @@ The scene runs directly from the static site. No asset build is needed.
 
 ## Layout
 
-Edit the two rectangles for a prop in `js/scene.js`. Each uses the left and top coordinates followed by width and height in artwork pixels. The desktop canvas is 1672 × 941 and the mobile canvas is 910 × 1728. The layout switches at a square viewport. The order of entries in each layout controls which props cover others.
+Edit the two rectangles for a prop in `js/scene.js`. Each uses the left and top coordinates followed by width and height in artwork pixels. The desktop canvas is 1672 × 941 and the mobile canvas is 910 × 1728. The portrait layout applies through a viewport ratio of 13/10. Keep this breakpoint in sync in scene.js, weather.js and office.css. The CSS scales the layers uniformly and crops the edges around a vertical anchor near the desk. The order of entries in each layout controls which props cover others.
 
 For a temporary placement preview, open the homepage in a desktop browser and run this in the developer console.
 

@@ -3,7 +3,7 @@
 const weather = (() => {
   const surface = document.querySelector("#sky");
   const sky = surface.getContext("2d", { willReadFrequently: true });
-  const media = matchMedia("(max-aspect-ratio:1/1)");
+  const media = matchMedia("(max-aspect-ratio:13/10)");
   const source = new Image();
   let season, night, mode;
   const clamp = (n) => Math.max(0, Math.min(1, n));
