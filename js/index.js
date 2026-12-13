@@ -1,7 +1,3 @@
-window.addEventListener('resize', () => {
-    drawTopLanguages({doDrawDelay: false});
-});
-
 window.addEventListener('load', () => {
     let desc = document.getElementById("description");
     if (desc && !desc.classList.contains("no-refresh")) {
@@ -9,12 +5,8 @@ window.addEventListener('load', () => {
     }
     randomizeSubtitle();
     
-    // Execute both fetch functions concurrently
-    Promise.all([
-        fetchTopLanguages(),
-        fetchCtaTapData()
-    ]).catch(error => {
-        console.error("Error loading data:", error);
+    fetchCtaTapData().catch(error => {
+        console.error("Error loading transit data:", error);
     });
 });
 

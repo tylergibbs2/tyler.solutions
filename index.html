@@ -1,81 +1,223 @@
+<!doctype html>
 <html lang="en-US">
-
-<head>
+  <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tyler Gibbs</title>
-
-    <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
-
-    <!-- CSS -->
-    <link rel="stylesheet" href="css/main.css" />
-    <noscript>
-        <style>
-            #description-container,
-            #language-bar-container {
-                display: none;
-            }
-        </style>
-    </noscript>
-
-    <!-- JS -->
-    <script type="text/javascript" src="js/base.js"></script>
-    <script type="text/javascript" src="js/index.js"></script>
-
-</head>
-
-<body>
-    <div id="main">
-        <p id="name">Tyler Gibbs</p>
-        <noscript>
-            <p id="description">Software Engineer</p>
-        </noscript>
-        <div id="description-container">
-            <p id="description">-</p>
-            <div id="cursor" class="cursor"></div>
-        </div>
-
-        <div>
-            <a href="https://github.com/tylergibbs2" target="_blank">GitHub</a>
-            <a href="https://www.linkedin.com/in/tyler-gibbs/" target="_blank">LinkedIn</a>
-        </div>
-
-        <h4>About</h4>
-        <div class="wrap">
-            <p>
-                I'm a software engineer who works in fintech and codes for fun. I like building things that solve real problems, 
-                whether that's at work or on side projects. When I'm not coding, you'll probably find me thinking about 
-                the next thing I want to build.</p>
-            <p id="cta-tap-display" style="margin-top: 1em; font-size: 0.9em; color: #9c9c9c;">-</p>
-        </div>
-
-        <h4>Projects</h4>
-        <div class="wrap">
-            <ul>
-                <li><a href="https://github.com/tylergibbs2/Tsundoku" target="_blank">Tsundoku</a></li>
-                <li><a href="projects/divvy/">Chicago Bikesharing Stats</a></li>
-                <li><a href="projects/wordhunt/">Word Hunt Solver</a></li>
-                <li><a href="https://wordhunt.tyler.solutions/" target="_blank">Word Hunt: Icebreaker</a></li>
-                <li><a href="projects/anagrams/">Anagrams Solver</a></li>
-                <li><a href="projects/battleroyalley/" target="_blank">Battle Royalley: Year 2</a></li>
-                <li><a href="projects/sim/" target="_blank">Coyote/Mouse Simulation</a></li>
-                <li><a href="https://www.nexusmods.com/stardewvalley/mods/13614" target="_blank">Stardew
-                        Valley: Roguelike</a></li>
-            </ul>
-        </div>
-
-        <h4>Most Used Languages (on GitHub)</h4>
-        <noscript>Sorry, this feature requires JS!</noscript>
-        <div id="language-bar-container">
-            <div class="language-bar">-</div>
-            <div class="language-bar">-</div>
-            <div class="language-bar">-</div>
-            <div class="language-bar">-</div>
-            <div class="language-bar">-</div>
-        </div>
+    <link rel="stylesheet" href="css/office.css" />
+    <script defer src="js/scene.js"></script>
+    <script defer src="js/office.js"></script>
+    <script defer src="js/weather.js"></script>
+    <script defer src="js/taxi.js"></script>
+    <script defer src="js/surprises.js"></script>
+    <script defer src="js/loop.js"></script>
+  </head>
+  <body>
+    <div id="arrival" role="status" hidden>
+      <svg
+        viewBox="0 0 32 32"
+        width="96"
+        height="96"
+        aria-hidden="true"
+        shape-rendering="crispEdges"
+      >
+        <path fill="#79514b" d="M3 3h26v25H3z" />
+        <path fill="#61577e" d="M5 5h22v20H5z" />
+        <path fill="#b77680" d="M5 13h22v12H5z" />
+        <path fill="#f6ad78" d="M5 16h22v9H5z" />
+        <path fill="#ffdf96" d="M21 9h3v1h1v3h-1v1h-3v-1h-1v-3h1z" />
+        <path
+          fill="#322d49"
+          d="M5 18h3v-6h1V8h1v4h2V8h1v4h1v9h4v-2h4v3h2v-5h3v9H5z"
+        />
+        <path
+          class="windows"
+          fill="#ffda8e"
+          d="M9 14h1v2H9zm3 3h1v2h-1zm-3 4h1v2H9zm10 0h2v1h-2zm6-2h1v2h-1z"
+        />
+        <path fill="#472f35" d="M15 4h2v22h-2zM4 15h24v1H4zM1 26h30v3H1z" />
+        <path fill="#ce8860" d="M1 26h30v1H1zM3 3h26v1H3z" />
+      </svg>
+      Opening the office…
     </div>
-    <pre id="ascii-box"></pre>
-</body>
+    <script>
+      const arrival = document.getElementById("arrival");
+      arrival.hidden = false;
+      const minimumStay = new Promise((resolve) => setTimeout(resolve, 500));
+      // Keep the page accessible even if a deferred script or asset stalls.
+      const fallback = setTimeout(() => arrival.remove(), 8000);
+      window.addEventListener("load", async () => {
+        const images = [...document.querySelectorAll("#scene img")];
 
+        await Promise.allSettled([
+          minimumStay,
+          ...images.map((image) => image.decode()),
+        ]);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            clearTimeout(fallback);
+            arrival.classList.add("ready");
+            setTimeout(() => arrival.remove(), 350);
+          }),
+        );
+      });
+    </script>
+    <header>
+      <nav aria-label="Office controls">
+        <button id="sound" aria-label="Sound" aria-pressed="false">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z" />
+            <path
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              d="M15 8q4 4 0 8m3-11q7 7 0 14"
+            />
+            <path stroke="currentColor" stroke-width="3" d="M3 3l18 18" />
+          </svg>
+        </button>
+        <button id="motion" aria-label="Pause animation"></button>
+      </nav>
+    </header>
+    <main aria-label="Chicago corner office">
+      <div id="scene">
+        <canvas id="sky" aria-hidden="true"></canvas
+        ><canvas id="outside" aria-hidden="true"></canvas>
+        <h1>Tyler Gibbs</h1>
+        <canvas id="motion-layer" aria-hidden="true"></canvas>
+        <button
+          class="spot monitor"
+          data-open="projects"
+          aria-label="Browse projects"
+        ></button>
+        <button
+          class="spot journal"
+          data-open="about"
+          aria-label="About Tyler"
+        ></button>
+        <button
+          class="spot pass"
+          data-open="stats"
+          aria-label="View my Chicago train rides"
+        ></button>
+        <button
+          class="spot lamp"
+          aria-label="Desk lamp"
+          aria-pressed="true"
+        ></button>
+        <output id="break" aria-live="polite"></output>
+        <button class="spot coffee" aria-label="Coffee break"></button>
+        <button
+          class="secret"
+          data-effect="tower"
+          aria-label="Light up the Willis Tower"
+        ></button>
+        <button
+          class="secret"
+          data-effect="hancock"
+          aria-label="Light up the Hancock Center"
+        ></button>
+        <button
+          class="secret"
+          data-effect="river"
+          aria-label="Call the Chicago Water Taxi"
+        ></button>
+      </div>
+    </main>
+    <dialog aria-label="Office">
+      <div class="bar">
+        <span id="context"></span
+        ><button id="close" aria-label="Close">×</button>
+      </div>
+      <section id="about">
+        <div class="page">
+          <h2>Hi, I’m Tyler.</h2>
+          <p>
+            I write software in fintech. After work, I’m usually tinkering with
+            a project of my own.
+          </p>
+          <p>
+            So far, that’s meant digging into Chicago’s bike trips, solving word
+            puzzles, and turning Stardew Valley into a roguelike.
+          </p>
+        </div>
+        <div class="page links">
+          <img src="img/scene/shared/sketch.svg" alt="" />
+          <button data-open="projects">Flip through my projects →</button>
+          <div class="social">
+            <a href="https://github.com/tylergibbs2">GitHub ↗</a>
+            <a href="https://www.linkedin.com/in/tyler-gibbs/">LinkedIn ↗</a>
+          </div>
+        </div>
+      </section>
+      <section id="projects">
+        <h2>Projects</h2>
+        <div class="path">~/tyler/<strong>projects</strong></div>
+        <ul>
+          <li>
+            <a href="https://github.com/tylergibbs2/Tsundoku">Tsundoku</a>
+          </li>
+          <li><a href="projects/divvy/">Chicago Bikesharing Stats</a></li>
+          <li><a href="projects/wordhunt/">Word Hunt Solver</a></li>
+          <li><a href="projects/anagrams/">Anagrams Solver</a></li>
+          <li>
+            <a href="projects/battleroyalley/">Battle Royalley: Year 2</a>
+          </li>
+          <li><a href="projects/sim/">Coyote/Mouse Simulation</a></li>
+          <li>
+            <a href="https://www.nexusmods.com/stardewvalley/mods/13614"
+              >Stardew Valley: Roguelike</a
+            >
+          </li>
+        </ul>
+        <div class="status">⑂ main <span>7 projects</span></div>
+      </section>
+      <section id="stats">
+        <h2>
+          <svg
+            width="26"
+            height="28"
+            viewBox="0 0 24 26"
+            aria-hidden="true"
+            fill="currentColor"
+          >
+            <rect x="3" y="1" width="18" height="19" rx="4" />
+            <path
+              d="M7 18L3 25M17 18L21 25M5 22H19"
+              stroke="currentColor"
+              stroke-width="2"
+            />
+            <path fill="#132035" d="M5 5h6v7H5zm8 0h6v7h-6z" />
+            <g fill="#132035">
+              <circle cx="7" cy="16" r="1.6" />
+              <circle cx="17" cy="16" r="1.6" />
+            </g></svg
+          >My Chicago train rides
+        </h2>
+        <p>Where and when I tapped in to ride the ‘L’, most recent first.</p>
+        <ul id="taps">
+          <li>Loading…</li>
+        </ul>
+      </section>
+    </dialog>
+    <noscript
+      ><style>
+        dialog:not([open]) {
+          transform: none;
+          visibility: visible;
+          display: block;
+          position: static;
+          margin: 1rem auto;
+          max-height: none;
+        }
+        main,
+        nav,
+        button,
+        dialog button,
+        #stats {
+          display: none;
+        }
+      </style></noscript
+    >
+  </body>
 </html>

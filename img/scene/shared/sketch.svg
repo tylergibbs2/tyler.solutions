@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 174" fill="none" stroke="#233f63" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+ <defs>
+ <filter id="pen" x="-5%" y="-5%" width="110%" height="110%">
+ <feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="3" result="noise"/>
+ <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.8" xChannelSelector="R" yChannelSelector="G"/>
+ </filter>
+ <pattern id="hatch" width="4" height="5" patternUnits="userSpaceOnUse"><path d="M0 5 4 0" stroke-width=".8"/></pattern>
+ </defs>
+ <g filter="url(#pen)">
+ <circle cx="208" cy="77" r="23" fill="#e09a55" fill-opacity=".45" stroke="#bc6a37"/>
+ <path d="M169 72h39m8 0h27m-65 9h46m8 0h18" stroke="#ad6339" stroke-width="1"/>
+ <path d="M14 110V93l13-1v18m1-14 4-15 4 16v11m2 0V71l15-2v39m2-14 5-1-1-38h9l-1-23 19-2v24l7 1 1 26m-23-49V11m11 19 1-21m-15 47 1 49m18-51v26m-9-47 1 60M52 106l1-10 23-2v14m6-2V82h17v25m2-9V68l13-3 7 4v38m-8-41 1 35m11 6V83l15-1v25m3-12 6-13 2 14v10m5-1V62l6-8v-9h9v9l7 8v44m-21-43 20-1m-11-18V29m-3 35v40m7-40v24m4 19V89l15-1v15m5 1V98h14v8m8-2V89l15-2v17m4 0V74l10 2v32m5-4 8-56 20-1 6 63m-23-63V24m13 23 1-23m-17 26 23 25-27 26m25 2-24-28 21-26m-23 27h28m5 30V83h12v24m4-1V70l9 2v35m5-1V90h9v18"/>
+ <path fill="url(#hatch)" d="M68 33h10v60H68zM86 55h7v25h-7zM113 67l8 2v37h-8zM172 56l6 5v26h-6zM256 74l21-24-9 24zM287 84h10v21h-10z"/>
+ <path d="M6 111q128-6 325-2M14 115l88-2 2 16m-6-11-10 11H73l-12-14m23 1 3 32m-6 0v-32m18 8 15-9 112-1 14 10m-140 3 141-1m-131-1 14-10 14 11 14-11 15 11 15-11 14 10 13-11 12 10 13-10 12 11m-136 5 139-1 3-16 80 1m-75 15 12-14v31m6-1v-29m2 10 12-11M9 145l94-11m213 12-87-13" stroke-width="2.1"/>
+ <path d="M48 146h61m16-8h52m13 0h22m-128 13h51m12-6h51m16-3h21m-69 10h93m-127 5h43m8 3h26m-58 4h46M43 77h5m-5 6h4m58-9h4m-4 5h4m20 10h7m-7 5h6m-53-56v8M22 119l19 3m249-3 24 2"/>
+ <path d="M117 35q6-3 10 3 2-7 8-7m58 8q4-2 8 2 1-5 6-6m14-7q4-2 7 2 2-5 6-5" stroke-width="1.3"/>
+ </g></svg>

@@ -166,17 +166,7 @@ noscript {
     white-space: nowrap;
 }
 
-#language-bar-container {
-    width: 100%;
-    height: min-content;
-    font-family: monospace;
-    margin-bottom: 2em;
-}
 
-.language-bar {
-    margin-bottom: 5px;
-    white-space: pre;
-}
 
 @keyframes rainbow {
     0% { color: red; }
