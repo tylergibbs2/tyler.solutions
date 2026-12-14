@@ -79,14 +79,27 @@ async function dismiss(next) {
   document.body.classList.remove("reading");
   if (lift && !document.body.classList.contains("paused")) {
     dialog.classList.add("in-flight");
-    // Both effects must reverse from the same frame, even on an early Escape.
+    // Chromium can show the first frame for much of a negative-rate
+    // animation. Play mirrored keyframes forward on the compositor instead.
+    const duration = lift.effect.getTiming().duration;
     const position = lift.currentTime ?? 0;
     if (position > 0) {
       const speed = 1.28;
-      const start = document.timeline.currentTime + position / speed;
       for (const anim of [lift, camera]) {
-        anim.playbackRate = -speed;
-        anim.startTime = start;
+        const frames = anim.effect
+          .getKeyframes()
+          .reverse()
+          .map(({ computedOffset, ...frame }) => ({
+            ...frame,
+            offset: 1 - computedOffset,
+          }));
+        anim.effect.setKeyframes(frames);
+        anim.effect.updateTiming({
+          duration: duration / speed,
+          easing: "cubic-bezier(.75,0,.65,.95)",
+        });
+        anim.currentTime = (duration - position) / speed;
+        anim.play();
       }
       await Promise.allSettled([lift.finished, camera.finished]);
     }
