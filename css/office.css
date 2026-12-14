@@ -361,6 +361,18 @@ body:has(dialog[open]) main {
 dialog::backdrop {
   touch-action: pinch-zoom;
   background: transparent;
+  opacity: 0;
+}
+/* Only sample the backdrop once the camera settles. Keep the blur radius
+   fixed and fade the layer in, so zoom frames don't require a blur pass. */
+.reading dialog[open]:not(.in-flight)::backdrop {
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  opacity: 1;
+  transition: opacity 140ms ease-out;
+}
+.paused dialog::backdrop {
+  transition: none !important;
 }
 body:after {
   content: "";
@@ -368,13 +380,12 @@ body:after {
   inset: 0;
   pointer-events: none;
   z-index: 3;
-  transition:
-    background 0.35s,
-    backdrop-filter 0.4s;
+  background: #100d1c77;
+  opacity: 0;
+  transition: opacity 0.35s;
 }
 .reading:after {
-  background: #100d1c77;
-  backdrop-filter: blur(2px);
+  opacity: 1;
   transition-delay: 0.12s;
 }
 body.paused:after {

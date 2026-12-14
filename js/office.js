@@ -69,24 +69,34 @@ function reveal(id) {
     options,
   );
   dialog.classList.add("in-flight");
-  lift.onfinish = () => dialog.classList.remove("in-flight");
+  lift.onfinish = () => {
+    if (!closing) dialog.classList.remove("in-flight");
+  };
 }
 async function dismiss(next) {
   if (!dialog.open || closing) return;
   closing = true;
   document.body.classList.remove("reading");
   if (lift && !document.body.classList.contains("paused")) {
-    for (const anim of [lift, camera]) {
-      anim.playbackRate = -1.28;
-      anim.play();
+    dialog.classList.add("in-flight");
+    // Both effects must reverse from the same frame, even on an early Escape.
+    const position = lift.currentTime ?? 0;
+    if (position > 0) {
+      const speed = 1.28;
+      const start = document.timeline.currentTime + position / speed;
+      for (const anim of [lift, camera]) {
+        anim.playbackRate = -speed;
+        anim.startTime = start;
+      }
+      await Promise.allSettled([lift.finished, camera.finished]);
     }
-    await lift.finished.catch(() => {});
   }
+  // Hide the top layer before clearing its final transparent keyframe.
+  dialog.close();
   lift?.cancel();
   camera?.cancel();
   lift = camera = null;
   dialog.classList.remove("in-flight");
-  dialog.close();
   closing = false;
   if (next) reveal(next);
 }
