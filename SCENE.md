@@ -1,23 +1,16 @@
-# Chicago office artwork
+# Chicago office
 
-The scene runs directly from the static site. No asset build is needed.
+Serve the repository over HTTP. The homepage imports Three.js r170 from
+`js/three` and needs no build step. The 3D view requires WebGL 2. The title
+and navigation remain available if the renderer cannot start.
 
-## Layout
+- `js/office3d.js` constructs the room and city, including the train and water taxi. Geometry uses Y up. The camera looks down the negative Z axis. The resize handler adjusts framing and projects the interactive objects onto HTML buttons. Keep the buttons outside the animated scene container.
+- `js/river.js` builds the bascule bridge, riverbanks and walkways.
+- `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain, summer clear skies with occasional rain, and autumn falling leaves.
+- `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs and CTA history.
 
-Edit the two rectangles for a prop in `js/scene.js`. Each uses the left and top coordinates followed by width and height in artwork pixels. The desktop canvas is 1672 × 941 and the mobile canvas is 910 × 1728. The portrait layout applies through a viewport ratio of 13/10. Keep this breakpoint in sync in scene.js, weather.js and office.css. The CSS scales the layers uniformly and crops the edges around a vertical anchor near the desk. The order of entries in each layout controls which props cover others.
+## Checks
 
-For a temporary placement preview, open the homepage in a desktop browser and run this in the developer console.
+Check portrait and landscape after changing the camera. Click the monitor, book and pass, and try the keyboard navigation. Toggle the lamp and tap the mug. Click the Willis Tower and Hancock Center to illuminate their windows, and the river to call the taxi. Each tower runs for nine seconds and the taxi for twelve. Repeated clicks during an effect are ignored. Pausing shows the effect in a static pose until motion resumes.
 
-```js
-officeLayers.move("coffee", 700, 660)
-```
-
-This moves the cup, steam and button together. The change lasts until refresh. The visitor interface has no dragging or moving click targets.
-
-## Artwork
-
-- The desktop and mobile folders under `img/scene` contain separate WebP layers. The city includes the buildings, sky, river and elevated tracks. Its window grid is a separate transparent image. The room includes the wall and floor.
-- The plants, books and shelf use shared sprites. The right trailing vine mirrors the left. The pass and train are in `img/`.
-- Replace an object by saving a transparent WebP under the same name. For a new decoration, add a rectangle with the same key to both layouts and supply matching files or add a shared mapping. Small objects like the pen on the open notebook are part of their parent sprite.
-- Buttons in `index.html` use a class matching the sprite name. Their position and size are derived from the art. The lamp and mug use relative anchors in `js/loop.js`.
-- The sky canvas is behind the exterior effects canvas. Both sit behind the room and furniture. The lighting canvas is above the objects. The rain, snow, leaves and stars are drawn in `js/weather.js`. If replacing the city, update the sun coordinates and radius, rail height and car height in the corresponding layout.
+To check the four sky states in each season, emulate local time on the first of January (8, 12, 17 and 23 hours), April (6, 12, 19 and 23), July (5, 12, 20 and 23) and October (7, 12, 18 and 23). Reload or call `weather.update()` after changing time. Check the accessible label on `#scene`.

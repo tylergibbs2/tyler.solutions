@@ -1,121 +1,31 @@
 const dialog = document.querySelector("dialog");
 const motion = document.querySelector("#motion");
 const closeButton = document.querySelector("#close");
-const office = document.querySelector("#scene");
-const objects = { projects: ".monitor", about: ".journal", stats: ".pass" };
-const titles = {
-  projects: "tyler — workspace",
-  about: "Field notes",
-  stats: "CTA • Ride history",
-};
-let closing = false,
-  camera,
-  lift;
-function reveal(id) {
-  document.body.classList.add("reading");
+
+function inspect(id) {
+  if (!document.body.classList.contains("ready")) {
+    if (!id) dialog.close();
+    return;
+  }
+  document.dispatchEvent(new CustomEvent("inspect", { detail: id }));
+}
+function navigate(id) {
+  if (dialog.open && document.body.classList.contains("ready")) {
+    dialog.addEventListener("close", () => navigate(id), { once: true });
+    dismiss();
+    return;
+  }
   dialog.dataset.view = id;
-  closeButton.textContent = {
-    about: "Close",
-    projects: "[ exit ]",
-    stats: "← Back",
-  }[id];
-  document.querySelector("#context").textContent = titles[id];
   for (const section of dialog.querySelectorAll("section"))
     section.hidden = section.id !== id;
   dialog.ariaLabel = document.querySelector("#" + id + " h2").textContent;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   closeButton.focus({ preventScroll: true });
-  if (document.body.classList.contains("paused")) return;
-  const source = document.querySelector(objects[id]);
-  const from = source.getBoundingClientRect();
-  const to = dialog.getBoundingClientRect();
-  const dx = from.left + from.width / 2 - to.left - to.width / 2;
-  const dy = from.top + from.height / 2 - to.top - to.height / 2;
-  // Approach the object and bring it into focus on the same timeline.
-  const monitor = id === "projects";
-  const book = id === "about";
-  const scale = Math.min(from.width / to.width, 0.85);
-  const zoom = monitor ? Math.min(3, 1 / scale) : 1.22;
-  const pan = monitor ? 0.95 : 0.18;
-  const options = {
-    duration: 860,
-    easing: "cubic-bezier(.35,.05,.25,1)",
-    fill: "both",
-  };
-  office.style.transformOrigin = `${from.x + from.width / 2 - office.offsetLeft}px ${from.y + from.height / 2 - office.offsetTop}px`;
-  camera = office.animate(
-    [
-      { transform: "translate(0px,0px) scale(1)" },
-      { transform: `translate(${-dx * pan}px,${-dy * pan}px) scale(${zoom})` },
-    ],
-    options,
-  );
-  const angle = book ? 54 : id === "stats" ? 34 : 0;
-  lift = dialog.animate(
-    [
-      {
-        transform: `translate(${dx}px,${dy}px) perspective(1400px) rotateX(${angle}deg) rotateY(${monitor ? -8 : 0}deg) scale(${scale})`,
-        opacity: 0,
-      },
-      { opacity: 0.15, offset: 0.13 },
-      { opacity: 1, offset: 0.58 },
-      {
-        transform:
-          "translate(0px,0px) perspective(1400px) rotateX(0deg) rotateY(0deg) scale(1)",
-        opacity: 1,
-      },
-    ],
-    options,
-  );
-  dialog.classList.add("in-flight");
-  lift.onfinish = () => {
-    if (!closing) dialog.classList.remove("in-flight");
-  };
+  inspect(id);
 }
-async function dismiss(next) {
-  if (!dialog.open || closing) return;
-  closing = true;
-  document.body.classList.remove("reading");
-  if (lift && !document.body.classList.contains("paused")) {
-    dialog.classList.add("in-flight");
-    // Chromium can show the first frame for much of a negative-rate
-    // animation. Play mirrored keyframes forward on the compositor instead.
-    const duration = lift.effect.getTiming().duration;
-    const position = lift.currentTime ?? 0;
-    if (position > 0) {
-      const speed = 1.28;
-      for (const anim of [lift, camera]) {
-        const frames = anim.effect
-          .getKeyframes()
-          .reverse()
-          .map(({ computedOffset, ...frame }) => ({
-            ...frame,
-            offset: 1 - computedOffset,
-          }));
-        anim.effect.setKeyframes(frames);
-        anim.effect.updateTiming({
-          duration: duration / speed,
-          easing: "cubic-bezier(.75,0,.65,.95)",
-        });
-        anim.currentTime = (duration - position) / speed;
-        anim.play();
-      }
-      await Promise.allSettled([lift.finished, camera.finished]);
-    }
-  }
-  // Hide the top layer before clearing its final transparent keyframe.
-  dialog.close();
-  lift?.cancel();
-  camera?.cancel();
-  lift = camera = null;
-  dialog.classList.remove("in-flight");
-  closing = false;
-  if (next) reveal(next);
-}
-function navigate(id) {
-  if (dialog.open) dismiss(id);
-  else reveal(id);
+function dismiss() {
+  if (dialog.open) inspect("");
 }
 document
   .querySelectorAll("[data-open]")

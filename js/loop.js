@@ -1,10 +1,4 @@
 const scene = document.querySelector("#scene");
-const canvas = scene.querySelector("#motion-layer");
-const ctx = canvas.getContext("2d");
-const exterior = document.querySelector("#outside");
-const street = exterior.getContext("2d");
-const car = new Image();
-car.src = "img/train.webp";
 const sound = document.querySelector("#sound");
 const lamp = document.querySelector(".lamp");
 
@@ -14,16 +8,7 @@ let audio,
   filter,
   elapsed = 0,
   previous = 0,
-  light = 1,
   dirty = true;
-function fit() {
-  const [width, height] = officeLayers.layout.size;
-  canvas.width = exterior.width = width;
-  canvas.height = exterior.height = height;
-  dirty = true;
-}
-new ResizeObserver(fit).observe(scene);
-fit();
 function enableAudio() {
   const Context = window.AudioContext || window.webkitAudioContext;
   audio = new Context();
@@ -130,7 +115,7 @@ lamp.onclick = () => {
 };
 const coffee = document.querySelector(".coffee");
 const message = document.querySelector("#break");
-let resetCoffee, previousNote;
+let previousNote;
 function ceramicTap() {
   if (!audio || !soundRequested) return;
   const now = audio.currentTime;
@@ -147,127 +132,17 @@ function ceramicTap() {
   }
 }
 function slideNote(open) {
+  dirty = true;
   message.classList.toggle("revealed", open);
   ceramicTap();
-  if (document.body.classList.contains("paused")) return;
-  const mug = scene.querySelector('[data-layer="coffee"]');
-  mug.animate(
-    [
-      { transform: "none" },
-      { transform: "translateY(-9%) rotate(-3deg)", offset: 0.32 },
-      { transform: "translateY(-8%) rotate(-2deg)", offset: 0.65 },
-      { transform: "none" },
-    ],
-    { duration: 520, easing: "ease-in-out" },
-  );
 }
 coffee.onclick = () => {
-  clearTimeout(resetCoffee);
+  if (message.classList.contains("revealed")) return;
+  coffee.dispatchEvent(new Event("coffeestart"));
   previousNote = coffeeNote(previousNote);
   message.textContent = previousNote;
   slideNote(true);
-  resetCoffee = setTimeout(() => slideNote(false), 5200);
+  setTimeout(() => slideNote(false), 5200);
 };
-function glow(x, y, r, color, ctx = canvas.getContext("2d")) {
-  const shine = ctx.createRadialGradient(x, y, 0, x, y, r);
-  shine.addColorStop(0, color);
-  shine.addColorStop(1, "transparent");
-  ctx.fillStyle = shine;
-  ctx.fillRect(x - r, y - r, r * 2, r * 2);
-}
-function train(ctx, layout, phase) {
-  const { rail, carHeight: h } = layout;
-  const width = canvas.width;
-  const w = h * 3.72;
-  const step = w + 3;
-  const count = 6;
-  const reverse = phase % 34 >= 17;
-  const progress = (phase % 17) / 8.6;
-  const head = progress * (width + count * step);
-  if (volume && audio.state === "running") {
-    const fade = Math.min(1, Math.max(0, Math.min(progress, 1 - progress) * 5));
-    const level = document.body.classList.contains("paused")
-      ? 0
-      : 0.048 * fade * (1 + 0.09 * Math.cos(elapsed * 17));
-    volume.gain.setTargetAtTime(level, audio.currentTime, 0.09);
-  }
-  if (progress > 1 || !car.naturalWidth) return;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(...officeLayers.layout.rects.city);
-  ctx.clip();
-  if (reverse) {
-    ctx.translate(width, 0);
-    ctx.scale(-1, 1);
-  }
-  for (let i = 0; i < count; i++) {
-    const x = head - step * i - w;
-    if (x > width || x + w < 0) continue;
-    ctx.save();
-    ctx.translate(x, rail - h);
-    if (i % 2) {
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(car, 33, 154, 1866, 534, 0, 0, w, h);
-    ctx.restore();
-  }
-  glow(head - 5, rail - h * 0.38, 24, "#ffeba377", ctx);
-  ctx.restore();
-}
-const steam = Array.from({ length: 6 }, () => ({
-  offset: Math.random(),
-  speed: 0.23 + Math.random() * 0.16,
-  angle: Math.random() * Math.PI * 2,
-  spread: 5 + Math.random() * 6,
-}));
-function paint(now) {
-  requestAnimationFrame(paint);
-  const paused = document.body.classList.contains("paused");
-  if (paused && !dirty) return;
-  const delta = previous ? Math.min((now - previous) / 1000, 0.08) : 0;
-  previous = now;
-  dirty = false;
-  if (!paused) elapsed += delta;
-  const layout = officeLayers.layout;
-  const { width, height } = canvas;
-  const mug = officeLayers.point("coffee", 0.46, 0.04);
-  const bulb = officeLayers.point("lamp", 0.5, 0.27);
-  street.clearRect(0, 0, width, height);
-  ctx.clearRect(0, 0, width, height);
-  const darkness = weather.lighting(delta, paused);
-  surprises.draw(street, elapsed, paused, darkness);
-  train(street, layout, (elapsed + 1.5) % 68);
-  weather.draw(street, elapsed);
-  const target = Number(lamp.ariaPressed === "true");
-  light = paused
-    ? target
-    : light + (target - light) * (1 - Math.exp(-delta * 9));
-  const shade = ctx.createLinearGradient(0, height * 0.48, 0, height * 0.84);
-  shade.addColorStop(0, "transparent");
-  shade.addColorStop(
-    1,
-    "rgba(10,10,38," + (0.56 * (1 - light) + 0.24 * darkness) + ")",
-  );
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, width, height);
-  glow(
-    ...bulb,
-    175,
-    "rgba(255,179,62," + (0.21 + 0.24 * darkness) * light + ")",
-  );
-  if (light < 1) glow(...bulb, 145, "rgba(9,14,31," + 0.76 * (1 - light) + ")");
-  for (const puff of steam) {
-    const t = (elapsed * puff.speed + puff.offset) % 1;
-    glow(
-      mug[0] + puff.spread * Math.sin(t * 9 + elapsed + puff.angle),
-      mug[1] - t * 75,
-      8 + t * 11,
-      "rgba(255,235,208," + 0.22 * Math.sin(t * Math.PI) + ")",
-    );
-  }
-}
-car.onload = () => (dirty = true);
-requestAnimationFrame(paint);
 document.addEventListener("scenechange", () => (dirty = true));
 document.addEventListener("motionchange", () => (dirty = true));

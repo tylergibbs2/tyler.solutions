@@ -1,0 +1,1783 @@
+import { buildRiver } from "./river.js";
+import * as T from "./three/three.module.min.js";
+const renderer = new T.WebGLRenderer({ alpha: true, antialias: false });
+scene.append(renderer.domElement);
+const world = new T.Scene(),
+  cam = new T.PerspectiveCamera(46, 1, 0.1, 120);
+cam.position.set(0, 3, 7);
+cam.rotation.x = -0.155;
+const group = (parent = world, x = 0, y = 0, z = 0) => {
+  const g = new T.Group();
+  parent.add(g);
+  g.position.set(x, y, z);
+  return g;
+};
+const city = group(),
+  room = group();
+const cube = new T.BoxGeometry(),
+  materials = new Map();
+function mesh(parent, geo, m, x, y, z) {
+  if (!m.isMaterial) {
+    if (!materials.has(m))
+      materials.set(
+        m,
+        new T.MeshLambertMaterial({ color: m, flatShading: true }),
+      );
+    m = materials.get(m);
+  }
+  const o = new T.Mesh(geo, m);
+  parent.add(o);
+  o.position.set(x, y, z);
+  return o;
+}
+function box(g, m, x, y, z, w, h, d) {
+  const o = mesh(g, cube, m, x, y, z);
+  o.scale.set(w, h, d);
+  return o;
+}
+function cyl(g, m, x, y, z, r, b, h, n = 10) {
+  return mesh(g, new T.CylinderGeometry(r, b, h, n), m, x, y, z);
+}
+const basic = (color) => new T.MeshBasicMaterial({ color });
+let seed = 12;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function texture(w, h, draw, lit = false) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  draw(ctx);
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  map.magFilter = T.NearestFilter;
+  return lit
+    ? new T.MeshLambertMaterial({ map })
+    : new T.MeshBasicMaterial({ map });
+}
+function panel(g, m, x, y, z, w, h) {
+  const o = mesh(g, new T.PlaneGeometry(w, h), m, x, y, z);
+  return o;
+}
+function grain(base, wood = false) {
+  return texture(
+    256,
+    256,
+    (c) => {
+      c.fillStyle = base;
+      c.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 24000; i++) {
+        c.fillStyle = random() > 0.5 ? "#ffcd8b14" : "#270f2025";
+        c.fillRect(random() * 256, random() * 256, wood ? random() * 32 : 2, 1);
+      }
+    },
+    true,
+  );
+}
+const wood = grain("#984e32", true),
+  metal = grain("#827578"),
+  cream = grain("#e3c99b"),
+  black = 0x241e2a;
+const ambient = new T.HemisphereLight(0xffebff, 0x916384, 1),
+  sun = new T.DirectionalLight(0xffc596, 2);
+sun.position.set(-6, 8, 3);
+world.add(ambient, sun);
+world.fog = new T.FogExp2(0x97779e, 0.017);
+// The riverfront has its own projection so the far bank stays above the desk.
+const skyline = new T.Scene();
+const skylight = new T.HemisphereLight(),
+  directLight = new T.DirectionalLight();
+skyline.add(city, skylight, directLight);
+const cityCam = new T.PerspectiveCamera(46, 1, 0.1, 130);
+cityCam.position.set(0, 5, 27);
+skyline.fog = new T.Fog(0x77678f, 32, 79);
+renderer.autoClear = false;
+const targets = [];
+function target(button, object, w, h, exterior = false) {
+  targets.push({
+    button:
+      typeof button === "string" ? document.querySelector(button) : button,
+    object,
+    w,
+    h,
+    exterior,
+  });
+}
+function facade(cols, rows, base, lit = 0.26) {
+  return texture(cols * 8, rows * 10, (c) => {
+    c.fillStyle = base;
+    c.fillRect(0, 0, cols * 8, rows * 10);
+    for (let x = 0; x < cols; x++)
+      for (let y = 0; y < rows; y++) {
+        const r = random();
+        c.fillStyle =
+          r < lit
+            ? r < lit * 0.3
+              ? "#fff3b9"
+              : "#f8ab60"
+            : random() > 0.5
+              ? "#ffffff18"
+              : "#769ad034";
+        c.fillRect(x * 8 + 1, y * 10 + 2, 5, 5);
+      }
+  });
+}
+const landmarks = [];
+function frameBuildings(a) {
+  const t = Math.max(0, Math.min(1, (1.15 - a) / 0.7));
+  for (const [object, x, offset] of landmarks) {
+    object.position.x = x + offset * t;
+    object.scale.x = 1 + 0.53 * t;
+  }
+}
+const walls = [];
+for (let row = 0; row < 3; row++) {
+  let x = -47;
+  while (x < 47) {
+    const w = 1.5 + random() * 3.2,
+      baseHeight =
+        2.3 + random() ** 2 * (10 - row * 3) + Math.sin(x * 0.31) * 0.8,
+      h = x > 0 && x < 10 ? Math.min(baseHeight, 6.4) : baseHeight;
+    const wall = facade(
+      Math.round(w * 4),
+      Math.round(baseHeight * 3),
+      ["#28314e", "#443956", "#26283e"][row],
+      0.08 + random() * 0.23,
+    );
+    walls.push(wall);
+    const z = -36 + row * 10 - random() * 3;
+    box(city, wall, x, h / 2 - 4, z, w, h + 5.4, 3);
+    box(city, 0x292538, x, h - 1.26, z, w + 0.06, 0.15, 3.1);
+    box(city, 0x373044, x, h - 1, z, w * 0.52, 0.6, 2);
+    if (random() < 0.27) {
+      box(city, 0x262436, x, h - 0.39, z, 0.055, 1.56, 0.06);
+      box(city, basic(0xff7072), x, h + 0.42, z, 0.116, 0.116, 0.116);
+    }
+    x += w + 0.15;
+  }
+}
+// Continuous ground under the skyline, with lower storefronts behind the L.
+box(city, 0x302a3b, 0, -2.4, -17, 78, 3.8, 14);
+for (let x = -32; x < 32; x += 3.4) {
+  const h = 1.45 + random() * 1.23;
+  box(city, facade(11, 7, "#372734", 0.4), x, h / 2 - 1.34, -12.9, 3.38, h, 2);
+  box(city, 0x463546, x, h - 1.32, -12.9, 3.44, 0.16, 2.1);
+}
+const dark = basic(0x121629),
+  trim = basic(0x49455b);
+function tower(key, x, levels) {
+  const lights = [];
+  const g = group(city, x, -1, -11);
+  const willis = key === "tower";
+  landmarks.push([g, x, willis ? -2.25 : 1.2]);
+  let y = 0;
+  for (const [w, h, shift] of levels) {
+    const cols = Math.round(w * 5),
+      rows = Math.round(h * 3.6);
+    const wall = facade(cols, rows, willis ? "#101426" : "#1d2132", 0.18);
+    const block = box(g, wall, shift, y + h / 2, 0, w, h, 1.9);
+    if (!willis) {
+      const geo = cube.clone();
+      const vertices = geo.attributes.position;
+      for (let i = 0; i < vertices.count; i++) {
+        vertices.setX(
+          i,
+          vertices.getX(i) * (1 - (0.27 * vertices.getY(i)) / w),
+        );
+      }
+      block.geometry = geo;
+    }
+    box(g, dark, shift, y + h, 0, w + (willis ? 0.02 : -0.11), 0.13, 1.93);
+    if (willis)
+      for (let i = 0; i <= cols; i += 2)
+        box(
+          g,
+          dark,
+          shift - w / 2 + (i * w) / cols,
+          y + h / 2,
+          0.97,
+          0.045,
+          h,
+          0.045,
+        );
+    if (willis) {
+      box(g, trim, shift - w / 2 + 0.018, y + h / 2, 0.984, 0.036, h, 0.04);
+      box(g, dark, shift, y + h - 0.22, 0.98, w, 0.21, 0.06);
+    } else
+      for (const side of [-1, 1]) {
+        box(
+          g,
+          dark,
+          (side * w) / 2,
+          y + h / 2,
+          0.98,
+          0.115,
+          h,
+          0.08,
+        ).rotation.z = side * Math.atan(0.135 / h);
+        box(
+          g,
+          dark,
+          0,
+          y + h / 2,
+          1.02,
+          0.116,
+          Math.hypot(h, w),
+          0.08,
+        ).rotation.z = side * Math.atan(w / h);
+      }
+    const lit = wall.map.image,
+      ctx = lit.getContext("2d"),
+      base = ctx.getImageData(0, 0, lit.width, lit.height);
+    const pattern = Array.from({ length: rows * cols }, () => random());
+    // Sweep down from the visible roof, leaving the geometry untouched.
+    const depth = levels.reduce((sum, [, height]) => sum + height, 0) - y - h;
+    let previous = -1;
+    lights.push((time) => {
+      const count = Math.max(
+        0,
+        Math.min(
+          rows,
+          time < 0
+            ? 0
+            : Math.ceil(
+                ((Math.min(1 + time * 8, (9 - time) * 9) - depth) * rows) / h,
+              ),
+        ),
+      );
+      if (count === previous) return;
+      previous = count;
+      ctx.putImageData(base, 0, 0);
+      for (let j = 0; j < count * cols; j++) {
+        if (pattern[j] < 0.19) continue;
+        ctx.fillStyle = pattern[j] < 0.51 ? "#ffab3c" : "#fff3b8";
+        ctx.fillRect((j % cols) * 8 + 1, Math.floor(j / cols) * 10 + 2, 5, 5);
+      }
+      wall.map.needsUpdate = true;
+    });
+    y += h;
+  }
+  for (const side of [-1, 1]) {
+    const x = side * 0.51 + (willis ? -0.31 : 0);
+    box(g, trim, x, y + 0.46, 0, 0.13, 0.92, 0.13);
+    box(g, basic(0xbdb6bf), x, y + 1, 0, 0.056, 1.94, 0.056);
+    const tip = box(g, basic(0xff433f), x, y + 1.99, 0, 0.105, 0.105, 0.1);
+    lights.push((time) =>
+      tip.material.color.set(
+        time > 0 && time < 9 && Math.sin(time * 5) > 0 ? 0xffe0a5 : 0xff433f,
+      ),
+    );
+  }
+  target(
+    "[data-effect=" + key + "]",
+    group(g, 0, y * 0.67, 0),
+    2.9,
+    y * 0.8,
+    true,
+  );
+  return lights;
+}
+const towers = {
+  tower: tower("tower", -6.8, [
+    [3.65, 5.4, 0],
+    [3.1, 2.7, -0.275],
+    [2.37, 1.96, 0.09],
+    [1.72, 2.15, -0.31],
+  ]),
+  hancock: tower("hancock", 10.1, [
+    [3.05, 2.16, 0],
+    [2.78, 2.16, 0],
+    [2.51, 2.16, 0],
+    [2.24, 2.16, 0],
+    [1.97, 2.16, 0],
+  ]),
+};
+const water = texture(1024, 512, (c) => {
+  const g = c.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, "#735973");
+  g.addColorStop(0.42, "#275576");
+  g.addColorStop(1, "#101e37");
+  c.fillStyle = g;
+  c.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 15000; i++) {
+    let x = random() * 1024,
+      y = random() * 512;
+    c.fillStyle = random() > 0.5 ? "#b3ebff21" : "#15123844";
+    if (Math.sin(x * 0.066 + random()) > 0.81 && random() > 0.55 + y / 950)
+      c.fillStyle = random() > 0.45 ? "#ffbc69ae" : "#ff864d69";
+    c.fillRect(x, y, random() * 9 + 1, 1 + random() * 2);
+  }
+});
+// Ripple the reflections in texture space so the waterline stays fixed.
+const riverSurface = new T.PlaneGeometry(60, 24, 24, 96);
+mesh(city, riverSurface, water, 0, -1.15, 3).rotation.x = -Math.PI / 2;
+const riverUV = riverSurface.attributes.uv;
+const stillUV = riverUV.clone();
+riverUV.setUsage(T.DynamicDrawUsage);
+function rippleWater(time) {
+  for (let i = 0; i < riverUV.count; i++) {
+    const u = stillUV.getX(i),
+      v = stillUV.getY(i);
+    const current = Math.sin(126 * v + 19 * u + time * 1.35);
+    const ripple = Math.sin(202 * v - 43 * u + time * 1.9);
+    riverUV.setXY(
+      i,
+      u + 0.0013 * current + 0.0006 * ripple,
+      v + 0.0018 * ripple,
+    );
+  }
+  riverUV.needsUpdate = true;
+}
+target("[data-effect=river]", group(city, 2.95, -1, 4.7), 9, 2.65, true);
+const taxi = group(city, 0, -1, 3);
+const yellow = new T.MeshLambertMaterial({
+    color: 0xffb716,
+    flatShading: true,
+  }),
+  rail = basic(0xffefb4);
+function hull(points, m, z) {
+  const shape = new T.Shape(points.map(([x, y]) => new T.Vector2(x, y)));
+  mesh(
+    taxi,
+    new T.ExtrudeGeometry(shape, { depth: 0.8, bevelEnabled: false }),
+    m,
+    0,
+    0,
+    z,
+  );
+}
+hull(
+  [
+    [-1.81, 0],
+    [1.4, 0],
+    [1.95, 0.45],
+    [-1.93, 0.45],
+  ],
+  yellow,
+  -0.4,
+);
+hull(
+  [
+    [-1.84, 0.09],
+    [1.5, 0.09],
+    [1.61, 0.19],
+    [-1.86, 0.19],
+  ],
+  dark,
+  -0.41,
+);
+box(taxi, dark, -0.22, 0.74, 0, 2.7, 0.6, 0.72);
+for (let i = 0; i < 9; i++)
+  box(
+    taxi,
+    i % 3 ? rail : basic(0xffc65b),
+    i * 0.29 - 1.39,
+    0.75,
+    0.37,
+    0.222,
+    0.39,
+    0.03,
+  );
+box(taxi, yellow, -0.2, 1.04, 0, 3.02, 0.12, 0.91);
+box(taxi, yellow, 0.73, 1.25, 0, 0.62, 0.42, 0.6);
+box(taxi, dark, 0.73, 1.26, 0.31, 0.49, 0.24, 0.03);
+box(taxi, yellow, 0.73, 1.49, 0, 0.79, 0.08, 0.72);
+box(taxi, rail, 0.05, 1.43, 0, 0.033, 0.77, 0.04);
+box(taxi, basic(0xe63f30), -0.11, 1.7, 0, 0.32, 0.2, 0.04);
+for (let i = 0; i < 4; i++)
+  mesh(
+    taxi,
+    new T.TorusGeometry(0.117, 0.042, 5, 10),
+    dark,
+    i * 0.85 - 1.47,
+    0.34,
+    0.45,
+  );
+box(taxi, dark, 1.05, 1.26, 0, 0.033, 0.238, 0.49);
+box(taxi, yellow, 1.07, 1.26, 0, 0.024, 0.24, 0.045);
+for (const side of [-1, 1]) {
+  box(taxi, rail, 1.28, 0.57, side * 0.36, 1.11, 0.035, 0.035);
+  for (let j = 0; j < 5; j++)
+    box(taxi, rail, 1 + j * 0.2, 0.5, side * 0.36, 0.024, 0.17, 0.024);
+}
+const wake = Array.from({ length: 40 }, () =>
+  box(taxi, rail, 0, -0.06, 0, 0.27, 0.01, 0.05),
+);
+// The elevated railway follows the far bank.
+const viaduct = group(city, 0, -0.65, -7);
+box(viaduct, dark, 0, 0, 0, 60, 0.24, 0.8);
+for (let i = -12; i <= 12; i++)
+  box(viaduct, 0x743c30, i * 2.6, -0.39, 0, 0.18, 0.73, 0.49);
+buildRiver({
+  T,
+  city,
+  group,
+  mesh,
+  box,
+  cyl,
+  basic,
+  panel,
+  texture,
+  random,
+  dark,
+  trim,
+  water,
+  viaduct,
+  batch,
+});
+// CTA 5000-series cars. Paint the fluting, glazing and legends at the same
+// scale on each car, with separate geometry for the roof, trucks and cab.
+const train = group(viaduct, 0, 0.13, 0);
+const steel = new T.MeshLambertMaterial({ color: 0xb2b5c0 }),
+  roofMetal = new T.MeshLambertMaterial({ color: 0x808595 }),
+  cabBlue = new T.MeshLambertMaterial({ color: 0x124693 });
+const runningLight = basic(0xfffbc2),
+  marker = basic(0xe74224);
+const carPitch = 5.74;
+// Only the passenger windows emit light. The shell and doors reflect the sky.
+const cabinMap = texture(1024, 192, (c) => {
+  c.fillStyle = "black";
+  c.fillRect(0, 0, 1024, 192);
+  for (const x of [19, 121, 353, 464, 575, 828, 928]) {
+    const w = x === 19 || x === 928 ? 77 : 96;
+    c.fillStyle = "#fff";
+    c.fillRect(x + 5, 47, w - 10, 29);
+    c.fillStyle = "#aaa";
+    c.fillRect(x + 5, 29, w - 10, 12);
+    c.fillStyle = "#777";
+    c.fillRect(x + 5, 76, w - 10, 16);
+  }
+  c.fillStyle = "white";
+  for (const x of [233, 690])
+    for (let j = 0; j < 2; j++) c.fillRect(x + 13 + j * 49, 30, 30, 67);
+}).map;
+function carSide(number, reverse) {
+  const material = texture(
+    1024,
+    192,
+    (c) => {
+      if (reverse) {
+        c.translate(1024, 0);
+        c.scale(-1, 1);
+      }
+      const body = c.createLinearGradient(0, 0, 0, 192);
+      for (const [stop, color] of [
+        [0, "#979bab"],
+        [0.12, "#f1e9dd"],
+        [0.64, "#c5c5c7"],
+        [1, "#777e8b"],
+      ])
+        body.addColorStop(stop, color);
+      c.fillStyle = body;
+      c.fillRect(0, 0, 1024, 192);
+      for (let y = 103; y < 180; y += 9) {
+        c.fillStyle = "#7a8088";
+        c.fillRect(0, y, 1024, 3);
+        c.fillStyle = "#eeece2";
+        c.fillRect(0, y + 3, 1024, 3);
+      }
+      function rect(x, y, w, h, r, color) {
+        c.fillStyle = color;
+        c.beginPath();
+        c.roundRect(x, y, w, h, r);
+        c.fill();
+      }
+      function windowPane(x, w) {
+        rect(x, 23, w, 76, 9, "#242633");
+        rect(x + 5, 29, w - 10, 64, 6, "#65859d");
+        rect(x + 5, 29, w - 10, 12, 3, "#374653");
+        rect(x + 5, 43, w - 10, 4, 0, "#2e2e3a");
+        rect(x + 7, 76, w - 14, 16, 2, "#354451");
+      }
+      for (const x of [19, 121, 353, 464, 575, 828, 928])
+        windowPane(x, x === 19 || x === 928 ? 77 : 96);
+      for (const x of [233, 690]) {
+        rect(x, 12, 106, 170, 8, "#303440");
+        for (let j = 0; j < 2; j++) {
+          const left = x + 5 + j * 49;
+          rect(left, 16, 46, 161, 5, "#b6babe");
+          rect(left + 4, 24, 38, 79, 7, "#202534");
+          rect(left + 8, 30, 30, 67, 4, "#526a82");
+        }
+      }
+      for (const x of [number % 2 ? 89 : 936]) {
+        for (const [r, color] of [
+          [68, "#bd163b"],
+          [62, "white"],
+          [55, "#0862aa"],
+        ]) {
+          c.fillStyle = color;
+          c.beginPath();
+          c.arc(x, 172, r, 0, 7);
+          c.fill();
+        }
+        c.save();
+        c.translate(x, 164);
+        if (reverse) c.scale(-1, 1);
+        c.fillStyle = "white";
+        c.textAlign = "center";
+        c.font = "italic bold 53px Arial";
+        c.fillText("cta", 0, 0);
+        c.restore();
+      }
+      rect(450, 108, 126, 32, 2, "#161a22");
+      c.save();
+      c.translate(513, 132);
+      if (reverse) c.scale(-1, 1);
+      c.fillStyle = "#fdb740";
+      c.font = "bold 24px monospace";
+      c.textAlign = "center";
+      c.fillText("LOOP", 0, 0);
+      c.restore();
+      c.fillStyle = "#24272e";
+      c.font = "bold 18px Arial";
+      c.fillText(String(number), 354, 18);
+    },
+    true,
+  );
+  material.emissiveMap = cabinMap;
+  material.emissive.set(0xffcb83);
+  return material;
+}
+const trainSides = [];
+for (let j = 0; j < 6; j++) {
+  const car = group(train, -j * carPitch);
+  box(car, steel, 0, 0.73, 0, 5.57, 1.03, 1.05);
+  box(car, roofMetal, 0, 1.264, 0, 5.48, 0.096, 0.91);
+  box(car, steel, 0, 1.319, 0, 5.32, 0.054, 0.71);
+  box(car, dark, 0, 0.16, 0, 5.36, 0.14, 0.89);
+  box(car, roofMetal, 0, 0.11, 0, 1.59, 0.21, 0.87);
+  box(car, dark, -2.85, 0.28, 0, 0.22, 0.15, 0.24);
+  const sides = [carSide(5010 + j, false), carSide(5010 + j, true)];
+  const face = panel(car, sides[0], 0, 0.733, 0.53, 5.56, 1.03);
+  trainSides.push({ face, sides });
+  for (const x of [-1.84, 1.84]) {
+    box(car, dark, x, 0.12, 0, 0.97, 0.17, 0.94);
+    for (const dx of [-0.34, 0.34])
+      cyl(car, dark, x + dx, 0.11, 0.44, 0.13, 0.13, 0.17, 8).rotation.x =
+        Math.PI / 2;
+  }
+  for (const x of [-2.8, 2.8]) {
+    box(car, cabBlue, x, 0.7, 0, 0.075, 0.96, 1.034);
+    box(car, dark, x, 0.965, 0, 0.09, 0.41, 0.95);
+    box(car, steel, x, 0.745, 0, 0.102, 0.99, 0.288);
+    for (const z of [-0.39, 0.39]) {
+      box(car, j === 0 ? runningLight : marker, x, 0.49, z, 0.13, 0.124, 0.125);
+      box(car, marker, x, 1.21, z, 0.111, 0.06, 0.074);
+    }
+  }
+}
+function lightRiverfront() {
+  const { season, day, night, hour, clouds } = weather.exterior;
+  const tint = [0xd4e7ff, 0xe1f0ff, 0xfff5e3, 0xffdeae][season];
+  const twilight = hour < 12 ? 0xf5adb5 : 0xff823d;
+  const diffuse = new T.Color(0x8194cc)
+    .lerp(new T.Color(tint), day)
+    .lerp(new T.Color(0xbacbde), clouds)
+    .lerp(new T.Color(0x8097dc), night);
+  skylight.color.copy(diffuse);
+  skylight.groundColor
+    .set(season === 0 ? 0xc0cde6 : 0x8e8493)
+    .lerp(new T.Color(0x5c5683), night);
+  skylight.intensity = (1.15 + day * 1.34) * (1 - night) + night * 0.58;
+  directLight.color
+    .set(twilight)
+    .lerp(new T.Color(tint), day)
+    .lerp(new T.Color(0x839ede), night);
+  directLight.position.set((hour - 12.5) * 0.16, 0.25 + day, 0.8);
+  directLight.intensity =
+    (1.45 + 0.55 * day) * (1 - 0.82 * clouds) * (1 - night) + 0.2 * night;
+  for (const { sides } of trainSides)
+    for (const side of sides)
+      side.emissiveIntensity =
+        0.07 +
+        0.8 * night +
+        0.36 * (1 - day - night) +
+        0.18 * clouds * (1 - night);
+}
+lightRiverfront();
+document.addEventListener("scenechange", lightRiverfront);
+// Window
+for (let x of [-5.8, 5.8]) {
+  box(room, black, x, 3, -1.75, 0.15, 13, 0.27);
+  box(room, wood, x - 0.08, 3, -1.64, 0.032, 13, 0.08);
+}
+for (let y of [1.29, 12]) box(room, black, 0, y, -1.75, 22, 0.13, 0.34);
+box(room, wood, 0, 1.18, -1.55, 22, 0.16, 0.7);
+// Solid backing under the seams and behind the sill, including grazing views.
+box(room, 0x351b1b, 0, 0.78, 2.1, 22, 0.4, 7.9);
+box(room, 0x371d1b, 0, 0.93, -1.53, 22, 0.45, 0.52);
+for (let i = 0; i < 20; i++)
+  box(room, wood, 0, 0.89, -1.18 + i * 0.35, 22, 0.22, 0.344);
+// Computer
+function shadow(x, z, w, d) {
+  const o = panel(
+    room,
+    texture(64, 64, (c) => {
+      const g = c.createRadialGradient(32, 32, 1, 32, 32, 32);
+      g.addColorStop(0, "#150817ef");
+      g.addColorStop(1, "#18071700");
+      c.fillStyle = g;
+      c.fillRect(0, 0, 64, 64);
+    }),
+    x,
+    1.003,
+    z,
+    w,
+    d,
+  );
+  o.material.transparent = true;
+  o.material.depthWrite = false;
+  o.rotation.x = -Math.PI / 2;
+  return o;
+}
+const shadows = [
+  shadow(0, 0, 4, 2.4),
+  shadow(0, 0.86, 1.5, 1),
+  shadow(0, 1.25, 2.7, 2),
+];
+shadow(-3.55, 0.52, 2, 2);
+shadow(3.62, 0.3, 2, 2);
+shadow(3.91, 1.52, 2.5, 2);
+shadow(2.55, -0.58, 2, 1.7);
+const pc = group(room, -1.54, 1, -0.04);
+pc.rotation.y = 0.31;
+const graphite = grain("#444050"),
+  edge = grain("#827880"),
+  shell = grain("#beb19a");
+function bevel(g, m, x, y, z, w, h, d, r) {
+  const shape = new T.Shape();
+  const a = w / 2 - r,
+    b = h / 2 - r;
+  shape.moveTo(-a, -b);
+  shape.lineTo(a, -b);
+  shape.lineTo(a, b);
+  shape.lineTo(-a, b);
+  shape.closePath();
+  return mesh(
+    g,
+    new T.ExtrudeGeometry(shape, {
+      depth: d - 2 * r,
+      bevelThickness: r,
+      bevelSize: r,
+      bevelSegments: 1,
+    }),
+    m,
+    x,
+    y,
+    z - d / 2 + r,
+  );
+}
+bevel(pc, graphite, 0, 0.109, 0, 2.12, 0.21, 1.16, 0.035);
+cyl(pc, black, 0, 0.25, 0, 0.73, 0.86, 0.22);
+bevel(pc, shell, 0, 1.19, -0.36, 2.24, 1.58, 1.48, 0.12);
+bevel(pc, graphite, 0, 1.19, 0.25, 2.5, 1.8, 0.31, 0.065);
+bevel(pc, cream, 0, 1.19, 0.46, 2.55, 1.87, 0.39, 0.072);
+bevel(pc, metal, 0, 1.27, 0.67, 2.29, 1.45, 0.086, 0.036);
+bevel(pc, black, 0, 1.27, 0.724, 2.21, 1.39, 0.068, 0.031);
+for (let i = 0; i < 15; i++)
+  box(pc, graphite, -1.13 + i * 0.039, 0.416, 0.664, 0.019, 0.106, 0.023);
+for (let i = 0; i < 4; i++)
+  box(pc, metal, 0.44 + i * 0.117, 0.42, 0.67, 0.086, 0.06, 0.047);
+box(pc, graphite, 1.039, 0.42, 0.67, 0.222, 0.136, 0.04);
+box(pc, basic(0x8bff7a), 1.039, 0.42, 0.697, 0.114, 0.041, 0.02);
+for (let i = 0; i < 10; i++)
+  box(pc, graphite, 1.122, 1.56, -0.73 + i * 0.073, 0.025, 0.49, 0.034);
+const screen = texture(768, 468, () => {});
+function displayScreen(note = "", command = "", scroll = 0) {
+  const c = screen.map.image.getContext("2d");
+  const g = c.createRadialGradient(388, 189, 8, 388, 219, 451);
+  g.addColorStop(0, "#124354");
+  g.addColorStop(1, "#061522");
+  c.fillStyle = g;
+  c.fillRect(0, 0, 768, 468);
+  c.save();
+  c.translate(0, -scroll);
+  c.fillStyle = "#fff5ca";
+  c.shadowColor = "#49efee";
+  c.shadowBlur = 7;
+  if (note) {
+    c.font = "bold 41px monospace";
+    const lines = [""];
+    for (const word of note.split(" ")) {
+      if (c.measureText(lines.at(-1) + word).width > 660) lines.push("");
+      lines[lines.length - 1] += word + " ";
+    }
+    lines.forEach((line, i) =>
+      c.fillText(line, 46, 188 + (i - (lines.length - 1) / 2) * 53, 670),
+    );
+  } else {
+    c.font = "bold 126px Arial";
+    c.fillText("Tyler Gibbs", 44, 229, 677);
+  }
+  c.shadowBlur = 0;
+  c.fillStyle = "#90fcdc";
+  c.font = "bold 43px monospace";
+  const prompt = "> " + (command || "projects/");
+  c.fillText(prompt, 47, 344);
+  c.fillStyle = "#f7f3d4";
+  if (command) c.fillRect(52 + c.measureText(prompt).width, 312, 21, 37);
+  c.restore();
+  c.fillStyle = "#0002";
+  for (let j = 0; j < 468; j += 5) c.fillRect(0, j, 768, 2);
+  screen.map.needsUpdate = true;
+}
+displayScreen();
+screen.map.minFilter = T.LinearMipmapNearestFilter;
+const crt = panel(pc, screen, 0, 1.27, 0.762, 2.12, 1.29);
+const cursor = panel(crt, basic(0xf7f3d4), -0.076, -0.266, 0.002, 0.057, 0.1);
+const keyboard = group(pc, 0.06, 0.072, 1.32);
+bevel(keyboard, shell, 0, 0, 0, 2.36, 0.135, 0.75, 0.031);
+box(keyboard, black, 0, 0.062, 0, 2.26, 0.034, 0.64);
+for (let j = 0; j < 5; j++)
+  for (let i = 0; i < 16; i++) {
+    if (j === 4 && i > 3 && i < 10) continue;
+    const space = j === 4 && i === 3;
+    box(
+      keyboard,
+      j === 0 && i === 0
+        ? 0xb13825
+        : i === 0 || i > 13 || j === 0
+          ? metal
+          : cream,
+      ((space ? 6 : i) - 7.5) * 0.14,
+      0.117,
+      (j - 2) * 0.126,
+      space ? 0.95 : 0.122,
+      0.082,
+      0.105,
+    );
+  }
+const deskLamp = group(room, 2.58, 1, -0.58);
+const brass = new T.MeshPhongMaterial({
+  color: 0xc38332,
+  specular: 0xffdfa5,
+  shininess: 13,
+  flatShading: true,
+});
+const bronze = 0x6a391d;
+for (const [y, t, b, h, m] of [
+  [0.045, 0.45, 0.47, 0.09, bronze],
+  [0.102, 0.411, 0.45, 0.041, brass],
+  [0.15, 0.24, 0.4, 0.062, bronze],
+  [0.23, 0.101, 0.23, 0.116, brass],
+  [0.87, 0.048, 0.065, 1.32, brass],
+  [1.41, 0.082, 0.086, 0.16, bronze],
+  [1.53, 0.064, 0.108, 0.121, brass],
+])
+  cyl(deskLamp, m, 0, y, 0, t, b, h, 16);
+for (const y of [0.19, 0.31, 0.36, 1.36, 1.46])
+  cyl(deskLamp, brass, 0, y, 0, 0.102, 0.102, 0.029, 12);
+box(deskLamp, brass, -0.44, 1.44, 0, 1.34, 0.049, 0.052);
+const shade = group(deskLamp, -0.44, 1.745, 0.03);
+shade.rotation.x = 0.13;
+for (const side of [-1, 1]) {
+  box(deskLamp, brass, -0.44 + side * 0.65, 1.59, 0, 0.05, 0.31, 0.05);
+  cyl(shade, brass, side * 0.668, 0, 0, 0.078, 0.08, 0.126).rotation.z =
+    Math.PI / 2;
+}
+const glassShade = texture(64, 256, (c) => {
+  const g = c.createLinearGradient(0, 0, 0, 256);
+  for (const [n, v] of [
+    [0, "#073829"],
+    [0.16, "#156555"],
+    [0.29, "#5fb395"],
+    [0.34, "#257e62"],
+    [0.48, "#115446"],
+    [0.74, "#0d4538"],
+    [0.92, "#0a7750"],
+    [1, "#71c34c"],
+  ])
+    g.addColorStop(n, v);
+  c.fillStyle = g;
+  c.fillRect(0, 0, 64, 256);
+});
+for (const [y, r, h] of [
+  [0.176, 0.12, 0.062],
+  [0.12, 0.21, 0.071],
+  [0.03, 0.303, 0.113],
+  [-0.106, 0.355, 0.16],
+  [-0.204, 0.37, 0.045],
+]) {
+  const w = 1.16 - Math.max(0, y) * 0.5;
+  const piece = bevel(shade, glassShade, 0, y, 0, w, h, r * 2, 0.018);
+  const geo = piece.geometry,
+    uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, 0.5, (geo.attributes.position.getY(i) + y + 0.23) / 0.46);
+}
+const bulb = basic(0xffec9a);
+bevel(shade, brass, 0, -0.238, 0, 1.205, 0.043, 0.76, 0.013);
+bevel(shade, bulb, 0, -0.269, 0, 1.111, 0.037, 0.677, 0.012);
+cyl(shade, brass, 0.48, -0.58, 0.072, 0.008, 0.008, 0.64, 6);
+cyl(shade, brass, 0.48, -0.905, 0.072, 0.019, 0.049, 0.08, 6);
+const light = new T.PointLight(0xffbe63, 6, 4);
+light.position.set(-0.49, 1.35, 0.21);
+deskLamp.add(light);
+target(".lamp", shade, 1.26, 0.79);
+
+shadows[1].position.z = 0.49;
+shadows[1].scale.set(0.8, 0.84, 1);
+const mug = group(room, 1.99, 1, 0.49);
+const porcelain = new T.MeshPhongMaterial({
+  color: 0xffecd4,
+  specular: 0x6e5849,
+  shininess: 22,
+  flatShading: true,
+});
+const dinerBlue = 0x134476;
+cyl(mug, porcelain, 0, 0.3, 0, 0.28, 0.262, 0.524, 14);
+cyl(mug, dinerBlue, 0, 0.038, 0, 0.258, 0.23, 0.066, 14);
+for (const y of [0.12, 0.46, 0.49])
+  cyl(mug, dinerBlue, 0, y, 0, 0.264 + y * 0.035, 0.264 + y * 0.035, 0.014, 14);
+mesh(
+  mug,
+  new T.TorusGeometry(0.275, 0.021, 6, 14),
+  porcelain,
+  0,
+  0.566,
+  0,
+).rotation.x = Math.PI / 2;
+cyl(mug, 0x341b10, 0, 0.564, 0, 0.256, 0.256, 0.006, 14);
+mesh(mug, new T.TorusGeometry(0.159, 0.047, 6, 10), porcelain, 0.309, 0.32, 0);
+const heart = texture(192, 128, (c) => {
+  c.fillStyle = "#b32e2b";
+  c.beginPath();
+  c.moveTo(96, 117);
+  c.bezierCurveTo(-45, 31, 49, -18, 96, 39);
+  c.bezierCurveTo(143, -18, 237, 31, 96, 117);
+  c.fill();
+});
+heart.alphaTest = 0.5;
+panel(mug, heart, -0.032, 0.29, 0.28, 0.267, 0.19).rotation.y = -0.115;
+target(".coffee", group(mug, 0, 0.33, 0), 0.75, 0.67);
+const steam = Array.from({ length: 6 }, () =>
+  mesh(
+    mug,
+    new T.OctahedronGeometry(0.04),
+    new T.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+    0,
+    0,
+    0,
+  ),
+);
+const journal = group(room, 0.69, 1.054, 1.25);
+journal.rotation.y = -0.24;
+box(journal, 0x632921, 0, 0, 0, 1.56, 0.09, 1.17);
+for (const side of [-1, 1]) {
+  box(journal, cream, 0.37 * side, 0.06, 0, 0.736, 0.075, 1.13);
+  for (let j = 0; j < 3; j++)
+    box(
+      journal,
+      0x926947,
+      0.37 * side,
+      0.041 + j * 0.017,
+      0.566,
+      0.735,
+      0.004,
+      0.002,
+    );
+}
+box(journal, 0xbf302e, -0.185, 0.032, 0.601, 0.056, 0.009, 0.145);
+const paper = texture(
+  1024,
+  768,
+  (c) => {
+    const g = c.createLinearGradient(0, 0, 1024, 0);
+    for (const [n, v] of [
+      [0, "#e7ce9b"],
+      [0.37, "#ffedc5"],
+      [0.47, "#f7e6bb"],
+      [0.5, "#9b7955"],
+      [0.54, "#fff1c9"],
+      [1, "#f6dcaf"],
+    ])
+      g.addColorStop(n, v);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 1024, 768);
+    for (let j = 0; j < 16; j++) {
+      c.fillStyle = "#88774961";
+      c.fillRect(26, 70 + j * 43, 973, 2);
+    }
+  },
+  true,
+);
+paper.map.anisotropy = 8;
+const journalPage = panel(journal, paper, 0, 0.101, 0, 1.47, 1.13);
+journalPage.rotation.x = -Math.PI / 2;
+new FontFace("Notebook", "url(fonts/caveat.ttf)").load().then((font) => {
+  document.fonts.add(font);
+  const c = paper.map.image.getContext("2d");
+  c.fillStyle = "#28384a";
+  c.font = "125px Notebook";
+  c.fillText("About me", 29, 201, 426);
+  c.font = "80px Notebook";
+  c.fillText("Tyler Gibbs", 548, 207, 390);
+  c.font = "64px Notebook";
+  c.fillText("Chicago, IL", 564, 300);
+  c.strokeStyle = "#31455e";
+  c.lineWidth = 6;
+  c.beginPath();
+  c.moveTo(49, 223);
+  c.lineTo(438, 208);
+  c.stroke();
+  for (const [x, w, h] of [
+    [55, 57, 109],
+    [115, 46, 195],
+    [162, 53, 326],
+    [215, 31, 265],
+    [246, 48, 179],
+    [300, 44, 75],
+    [344, 83, 163],
+  ]) {
+    c.strokeRect(x, 615 - h, w, h);
+    for (let y = 637 - h; y < 604; y += 24)
+      for (let n = x + 9; n < x + w - 7; n += 15) c.fillRect(n, y, 6, 10);
+  }
+  c.fillRect(168, 230, 5, 61);
+  c.fillRect(206, 226, 5, 65);
+  c.font = "89px Notebook";
+  c.fillText("→", 557, 595);
+  paper.map.needsUpdate = true;
+  dirty = true;
+});
+const journalPen = group(journal, 0.605, 0.144, 0.015);
+journalPen.rotation.y = 0.126;
+for (const [z, r, b, h, m] of [
+  [-0.006, 0.03, 0.03, 0.74, 0x103553],
+  [0.396, 0.029, 0.005, 0.083, brass],
+  [-0.34, 0.037, 0.037, 0.236, 0x102237],
+  [-0.23, 0.038, 0.038, 0.028, brass],
+  [-0.46, 0.032, 0.032, 0.026, brass],
+])
+  cyl(journalPen, m, 0, 0, z, r, b, h, 8).rotation.x = -Math.PI / 2;
+box(journalPen, brass, 0, 0.037, -0.35, 0.017, 0.009, 0.175);
+const pass = group(room, 1.78, 1.032, 1.58);
+pass.rotation.y = 0.29;
+const card = texture(768, 480, (c) => {
+  const g = c.createLinearGradient(0, 0, 660, 460);
+  g.addColorStop(0, "#042565");
+  g.addColorStop(0.53, "#026fbe");
+  g.addColorStop(1, "#023372");
+  c.fillStyle = g;
+  c.beginPath();
+  c.roundRect(0, 0, 768, 480, 32);
+  c.fill();
+  c.clip();
+  for (let i = 0; i < 4; i++) {
+    c.fillStyle = ["#71b83d", "#b8dc46", "#ffffff", "#1bb9db"][i];
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(107, 536 - i * 19, 522, 439 - i * 28, 768, 130 - i * 26);
+    c.lineTo(768, 480);
+    c.lineTo(0, 480);
+    c.fill();
+  }
+  c.fillStyle = "#fff";
+  c.font = "italic bold 153px Arial";
+  c.fillText("Ventra", 57, 212);
+  c.font = "bold 35px Arial";
+  c.fillText("®", 534, 129);
+  c.font = "italic bold 62px Arial";
+  c.fillText("cta", 538, 441);
+  c.font = "bold 35px Arial";
+  c.fillText("pace", 643, 439);
+  c.strokeStyle = "#fff";
+  c.lineWidth = 8;
+  c.lineCap = "round";
+  for (let i = 1; i <= 4; i++) {
+    c.beginPath();
+    c.arc(637, 99, i * 19, -0.62, 0.62);
+    c.stroke();
+  }
+  c.strokeStyle = "#a5dbff";
+  c.lineWidth = 7;
+  c.beginPath();
+  c.roundRect(0, 0, 768, 480, 32);
+  c.stroke();
+});
+card.alphaTest = 0.5;
+card.map.anisotropy = 8;
+const ventra = panel(pass, card, 0, 0, 0, 0.93, 0.581);
+ventra.rotation.x = -Math.PI / 2;
+// Walnut grain runs along the length of each board.
+box(room, 0x3a1814, 0, 1.06, -1.39, 22, 0.13, 0.19);
+const walnut = texture(
+  2048,
+  64,
+  (c) => {
+    c.fillStyle = "#79402d";
+    c.fillRect(0, 0, 2048, 64);
+    for (let i = 0; i < 1150; i++) {
+      const x = random() * 2048,
+        y = random() * 64;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(
+        x + 80,
+        y + 4 * Math.sin(0.01 * x),
+        x + 60 + random() * 135,
+        y + 2 * Math.sin(0.02 * x),
+      );
+      c.strokeStyle = random() > 0.55 ? "#e68b522c" : "#320d132d";
+      c.stroke();
+    }
+  },
+  true,
+);
+walnut.map.anisotropy = 8;
+for (const plank of room.children)
+  if (plank.material === wood && plank.scale.z === 0.344)
+    plank.material = walnut;
+function plant(x, z, s) {
+  const pot = group(room, x, 1, z);
+  pot.scale.setScalar(s);
+  shadow(x, z, 1.42, 1.27);
+  cyl(pot, 0xbe5633, 0, 0.35, 0, 0.44, 0.307, 0.7);
+  cyl(pot, 0x732b20, 0, 0.574, 0, 0.432, 0.432, 0.052);
+  cyl(pot, 0xdf7742, 0, 0.679, 0, 0.486, 0.476, 0.147);
+  cyl(pot, 0x382125, 0, 0.756, 0, 0.431, 0.43, 0.014);
+  for (let i = 0; i < 25; i++) {
+    const a = i * 2.4,
+      r = 0.19 + random() * 0.81;
+    const branch = group(pot, 0, 0.746, 0);
+    branch.rotation.y = a;
+    const length = 0.72 + random() * 0.6;
+    const t = (1.6 - r) * length;
+    const pts = [
+      [0, 0, 0],
+      [0.54 * r, 0.79 * t, -0.167],
+      [0.54 * r, 0.79 * t, 0.167],
+      [0.66 * r, t, 0],
+      [1.02 * r, 0.73 * t, 0],
+    ];
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(pts.flat(), 3));
+    geo.setIndex([0, 1, 3, 0, 3, 2, 1, 4, 3, 3, 4, 2]);
+    geo.computeVertexNormals();
+    const leaf = mesh(
+      branch,
+      geo,
+      [0x418343, 0x4e9c44, 0x315d31, 0x839537][i % 4],
+      0,
+      0,
+      0,
+    );
+    leaf.material.side = T.DoubleSide;
+  }
+}
+plant(-3.96, 0.52, 0.89);
+plant(3.88, 0.3, 0.88);
+for (let i = 0; i < 4; i++) {
+  const book = group(room, 3.68, 1.115 + i * 0.231, 1.52);
+  book.rotation.y = (random() - 0.5) * 0.34;
+  const cover = grain(["#17605d", "#9b4821", "#283f5b", "#7c1e26"][i]);
+  for (const sign of [-1, 1])
+    box(book, cover, 0, sign * 0.1, 0, 1.34, 0.028, 0.95);
+  box(book, cream, 0, 0, 0, 1.261, 0.173, 0.895);
+  box(book, cover, 0, 0, 0.461, 1.35, 0.219, 0.055);
+  for (const x of [-0.57, -0.528, 0.528, 0.57])
+    box(book, brass, x, 0, 0.492, 0.014, 0.21, 0.008);
+}
+const haze = new T.Color(0xb4d7ed);
+const active = new Map();
+for (const button of document.querySelectorAll(".secret"))
+  button.onclick = () => {
+    const key = button.dataset.effect;
+    if (active.has(key)) return;
+    active.set(key, elapsed);
+    dirty = true;
+  };
+function prop(g, id, w, h, y) {
+  const b = document.createElement("button");
+  b.className = "spot";
+  b.title = {
+    projects: "Projects",
+    stats: "My Chicago train rides",
+    about: "About Tyler",
+  }[id];
+  b.setAttribute("aria-label", b.title);
+  b.onclick = () => navigate(id);
+  document.querySelector("main").append(b);
+  target(b, group(g, 0, y, 0), w, h);
+}
+
+prop(pc, "projects", 2.45, 2, 1.14);
+prop(journal, "about", 1.42, 0.52, 0.1);
+prop(pass, "stats", 0.95, 0.34, 0);
+// Repeated details share one draw call per material and parent.
+function batch(parent) {
+  const batches = new Map();
+  for (const o of parent.children) {
+    if (o.geometry !== cube) continue;
+    if (!batches.has(o.material)) batches.set(o.material, []);
+    batches.get(o.material).push(o);
+  }
+  for (const [material, objects] of batches) {
+    if (objects.length < 4) continue;
+    const instances = new T.InstancedMesh(cube, material, objects.length);
+    objects.forEach((o, i) => {
+      o.updateMatrix();
+      instances.setMatrixAt(i, o.matrix);
+      parent.remove(o);
+    });
+    parent.add(instances);
+  }
+}
+for (const g of [city, keyboard, journal, room, ...train.children]) batch(g);
+let bounce = -1;
+coffee.addEventListener("coffeestart", () => (bounce = elapsed));
+const outside = document.querySelector("#outside"),
+  ctx = outside.getContext("2d");
+// Each reading view is aligned to the actual surface, including its local tilt.
+const surfaces = { projects: crt, about: journalPage, stats: ventra };
+
+// Each action is driven by a single reversible playhead. Its first frame is
+// the same surface seen from the desk, with no material swap at arrival.
+const smooth = T.MathUtils.smoothstep;
+const actionDuration = { projects: 1120, about: 1120, stats: 1210 };
+const projectRows = [...dialog.querySelectorAll("#projects li")];
+let lastCommand = "";
+function terminal(t) {
+  const command = "cd projects";
+  const typed =
+    t < 0.14
+      ? "projects/".slice(0, Math.ceil(9 * (1 - t / 0.14)))
+      : command.slice(0, Math.floor(smooth(t, 0.14, 0.47) * command.length)) ||
+        " ";
+  const scroll = Math.round(smooth(t, 0.49, 0.69) * 468);
+  const key = t === 0 ? "idle" : typed + scroll;
+  if (key !== lastCommand) {
+    lastCommand = key;
+    displayScreen(screen.name, t === 0 ? "" : typed, scroll);
+  }
+  dialog.style.visibility = t >= 0.69 ? "visible" : "hidden";
+  const lines = Math.floor(smooth(t, 0.69, 1) * (projectRows.length + 1));
+  projectRows.forEach(
+    (row, i) => (row.style.visibility = t >= 0.69 && i < lines ? "" : "hidden"),
+  );
+}
+
+// A ruled sheet pivots on the spine. Integrating the tangent of each strip
+// keeps the length of the paper fixed as the outer edge curls over.
+const leafWidth = 0.735,
+  segments = 36;
+const ruled = texture(512, 768, (c) => {
+  c.fillStyle = "#ffe9bb";
+  c.fillRect(0, 0, 512, 768);
+  c.fillStyle = "#ac956c60";
+  for (let i = 0; i < 768; i += 38) c.fillRect(0, i, 512, 2);
+});
+const leftPage = panel(
+  journal,
+  paper,
+  -leafWidth / 2,
+  0.101,
+  0,
+  leafWidth,
+  1.13,
+);
+leftPage.rotation.x = -Math.PI / 2;
+const rightPage = panel(
+  journal,
+  ruled,
+  leafWidth / 2,
+  0.101,
+  0,
+  leafWidth,
+  1.13,
+);
+rightPage.rotation.x = -Math.PI / 2;
+const sheetGeometry = new T.PlaneGeometry(leafWidth, 1.13, segments, 1);
+for (const [geometry, start] of [
+  [leftPage.geometry, 0],
+  [sheetGeometry, 0.5],
+]) {
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, start + uv.getX(i) / 2);
+}
+const front = mesh(journal, sheetGeometry, paper, 0, 0.104, 0);
+const reversePaper = ruled.clone();
+reversePaper.side = T.BackSide;
+const back = mesh(journal, sheetGeometry, reversePaper, 0, 0.104, 0);
+front.frustumCulled = back.frustumCulled = false;
+leftPage.visible = rightPage.visible = front.visible = back.visible = false;
+// The DOM lays out the accessible links. Both halves of the spread sample
+// the same printed texture throughout the turn and at rest.
+const ink = texture(1536, 1180, () => {});
+const leftInk = ink.map.clone(),
+  rightInk = ink.map;
+rightInk.repeat.x = 0.5;
+rightInk.offset.x = 0.5;
+leftInk.repeat.x = -1;
+leftInk.offset.x = 1;
+rightInk.needsUpdate = leftInk.needsUpdate = true;
+let inkReady = false;
+function printPages() {
+  const canvas = ink.map.image,
+    c = canvas.getContext("2d");
+  c.drawImage(ruled.map.image, 0, 0, 768, 1180);
+  c.drawImage(ruled.map.image, 768, 0, 768, 1180);
+  const crease = c.createLinearGradient(653, 0, 883, 0);
+  for (const [stop, tone] of [
+    [0, "#72462500"],
+    [0.36, "#72462535"],
+    [0.49, "#522d1699"],
+    [0.5, "#351e11cc"],
+    [0.55, "#72462560"],
+    [0.94, "#72462500"],
+  ])
+    crease.addColorStop(stop, tone);
+  c.fillStyle = crease;
+  c.fillRect(653, 0, 230, canvas.height);
+  // Measure against the final page, even while the camera is approaching it.
+  const { pageWidth: width, pageHeight: height } = flight.path.to;
+  c.save();
+  c.scale(canvas.width / width, canvas.height / height);
+  c.translate(width / 2, height / 2);
+  c.transform(1, 0, flight.path.to.shear, 1, 0, 0);
+  c.translate(-innerWidth / 2, -innerHeight / 2);
+  const bounds = dialog.getBoundingClientRect();
+  c.beginPath();
+  c.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+  c.clip();
+  const range = document.createRange();
+  const walker = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent.trim() || node.parentElement.closest("[hidden]"))
+      continue;
+    const style = getComputedStyle(node.parentElement);
+    c.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+    c.fillStyle = style.color;
+    for (const match of node.textContent.matchAll(/\S+/g)) {
+      range.setStart(node, match.index);
+      range.setEnd(node, match.index + match[0].length);
+      const r = range.getBoundingClientRect();
+      const metrics = c.measureText(match[0]);
+      const y =
+        r.top +
+        (r.height +
+          (metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent) -
+          (metrics.fontBoundingBoxDescent ??
+            metrics.actualBoundingBoxDescent)) /
+          2;
+      c.fillText(match[0], r.left, y);
+      if (style.textDecorationLine.includes("underline"))
+        c.fillRect(r.left, y + 2, r.width, 1);
+    }
+  }
+  const focused = dialog.querySelector(":focus-visible");
+  if (focused) {
+    const box = focused.getBoundingClientRect();
+    c.strokeStyle = "#863426";
+    c.lineWidth = 2;
+    c.strokeRect(box.x + 1, box.y + 1, box.width - 2, box.height - 2);
+  }
+  c.restore();
+  rightInk.needsUpdate = leftInk.needsUpdate = true;
+  inkReady = true;
+}
+function refreshInk() {
+  if (flight?.id === "about" && flight.progress > 0) {
+    printPages();
+    dirty = true;
+  }
+}
+dialog.addEventListener("scroll", refreshInk);
+for (const event of ["pointerover", "pointerout", "focusin", "focusout"]) {
+  dialog.addEventListener(event, () => requestAnimationFrame(refreshInk));
+}
+function turnPage(t) {
+  const pen = smooth(t, 0, 0.16);
+  journalPen.position.x = 0.605 + 0.236 * pen;
+  journalPen.position.y = 0.144 + 0.16 * Math.sin(Math.PI * pen) - 0.106 * pen;
+  journalPen.rotation.y = 0.126 * (1 - pen);
+  const p = smooth(t, 0, 1);
+  journalPage.visible = p === 0;
+  leftPage.visible = rightPage.visible = front.visible = back.visible = p > 0;
+  let x = 0,
+    y = 0;
+  const pos = sheetGeometry.attributes.position;
+  for (let i = 0; i <= segments; i++) {
+    if (i) {
+      const angle =
+        p * Math.PI +
+        0.73 * Math.sin(p * Math.PI) * (1 - (2 * (i - 0.5)) / segments);
+      x += (leafWidth / segments) * Math.cos(angle);
+      y += (leafWidth / segments) * Math.sin(angle);
+    }
+    pos.setXYZ(i, x, y, -0.565);
+    pos.setXYZ(i + segments + 1, x, y, 0.565);
+  }
+  pos.needsUpdate = true;
+  sheetGeometry.computeVertexNormals();
+  reversePaper.color.setScalar(1 - 0.48 * Math.sin(Math.PI * p));
+  const turning = p > 0;
+  if (turning && !inkReady) printPages();
+  rightPage.material = turning ? ink : ruled;
+  reversePaper.map = turning ? leftInk : ruled.map;
+  dialog.style.visibility = p === 1 ? "visible" : "hidden";
+}
+
+// Rigid, rounded plastic with a thin edge. Keep the reference plane stationary
+// so resizing and hit testing always use the resting position.
+const cardShadow = shadow(0, pass.position.z, 1.45, 0.94);
+// Use an unscaled pivot so a narrow layout can't shear the card mid-turn.
+const cardPivot = group();
+const cardHinge = group(cardPivot);
+const cardFaces = group(cardHinge);
+const cardFront = ventra.clone();
+cardFaces.add(cardFront);
+ventra.visible = false;
+const outline = new T.Shape();
+const halfW = 0.465,
+  halfH = 0.2905,
+  cornerRadius = 0.037;
+outline.moveTo(-halfW + cornerRadius, -halfH);
+for (const [x, y, angle] of [
+  [1, -1, -Math.PI / 2],
+  [1, 1, 0],
+  [-1, 1, Math.PI / 2],
+  [-1, -1, Math.PI],
+]) {
+  outline.absarc(
+    x * (halfW - cornerRadius),
+    y * (halfH - cornerRadius),
+    cornerRadius,
+    angle,
+    angle + Math.PI / 2,
+    false,
+  );
+}
+outline.closePath();
+const plastic = mesh(
+  cardFaces,
+  new T.ExtrudeGeometry(outline, {
+    depth: 0.012,
+    curveSegments: 4,
+    bevelEnabled: false,
+  }),
+  basic(0x122036),
+  0,
+  0.006,
+  0,
+);
+plastic.rotation.x = Math.PI / 2;
+plastic.material = [plastic.material, basic(0x79a4b6)];
+cardFront.position.y = 0.007;
+const cardBack = group(cardFaces, 0, -0.007, 0);
+cardBack.rotation.set(Math.PI / 2, Math.PI, 0, "YXZ");
+// Project the interactive board through the same model and camera matrices
+// as the reverse face. This keeps its corners attached during the entire turn.
+const projection = new T.Matrix4();
+function projectBoard() {
+  cam.updateMatrixWorld();
+  cardBack.updateWorldMatrix(true, false);
+  const { pageWidth, pageHeight, portraitCard } = flight.path.to;
+  projection
+    .multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    .multiply(cardBack.matrixWorld)
+    .scale(
+      new T.Vector3(
+        (portraitCard ? 0.581 : 0.93) / pageWidth,
+        -(portraitCard ? 0.93 : 0.581) / pageHeight,
+        1,
+      ),
+    );
+  const e = projection.elements;
+  const css = [];
+  for (let i = 0; i < 16; i += 4) {
+    css.push(
+      (innerWidth * 0.5 * e[i]) / e[15],
+      (-innerHeight * 0.5 * e[i + 1]) / e[15],
+      0,
+      e[i + 3] / e[15],
+    );
+  }
+  css[10] = 1;
+  dialog.style.transform = "matrix3d(" + css.join(",") + ")";
+}
+function turnCard(t) {
+  const angle = Math.PI * smooth(t, 0.1, 0.82);
+  const airborne = smooth(t, 0, 0.35) * (1 - smooth(t, 0.57, 0.94));
+  const lift = 0.09 * airborne + 0.47 * Math.sin(angle);
+  const { portraitCard } = flight.path.to;
+  const roll = portraitCard ? Math.PI / 2 : 0;
+  cardHinge.position.y = lift * cardFaces.scale.x;
+  cardBack.rotation.z = -roll;
+  cardShadow.position.x = pass.position.x + 0.14 * lift;
+  cardShadow.scale.x = 1 + 0.45 * Math.abs(Math.cos(angle));
+  cardShadow.material.opacity = 0.87 - 0.72 * lift;
+  cardFaces.rotation.z = angle;
+  cardHinge.rotation.y = roll * smooth(t, 0, 0.235) - 0.04 * airborne;
+  dialog.style.visibility = angle > Math.PI / 2 ? "visible" : "hidden";
+  if (angle > Math.PI / 2) projectBoard();
+}
+const actions = { projects: terminal, about: turnPage, stats: turnCard };
+const home = cam.clone();
+let flight = null;
+function destination(id) {
+  const plane = surfaces[id],
+    m = plane.matrixWorld;
+  const right = new T.Vector3().setFromMatrixColumn(m, 0);
+  const up = new T.Vector3().setFromMatrixColumn(m, 1);
+  const normal = new T.Vector3().crossVectors(right, up).normalize();
+  let width = right.length() * plane.geometry.parameters.width;
+  // Portrait framing scales the desk horizontally. Account for the projected
+  // page skew so the ink stays aligned with the HTML link targets.
+  const shear =
+    (up.dot(right) / right.length()) * plane.geometry.parameters.height;
+  let height = Math.sqrt(
+    (up.length() * plane.geometry.parameters.height) ** 2 - shear ** 2,
+  );
+  const portraitCard = id === "stats" && home.aspect < 0.86;
+  if (portraitCard) [width, height] = [height, width];
+  const visibleH =
+    id === "stats"
+      ? Math.max(
+          height / 0.8,
+          width / (home.aspect * (portraitCard ? 0.835 : 0.89)),
+        )
+      : Math.max(
+          height / 0.8,
+          Math.min(width / home.aspect / 0.84, height / 0.7),
+        );
+  const fov = id === "stats" ? 9 : id === "about" ? 23 : 46;
+  const position = plane
+    .getWorldPosition(new T.Vector3())
+    .addScaledVector(
+      normal,
+      visibleH / (2 * Math.tan(T.MathUtils.degToRad(fov / 2))),
+    );
+  const rotation = new T.Quaternion().setFromRotationMatrix(
+    new T.Matrix4().makeBasis(
+      right.normalize(),
+      up.crossVectors(normal, right).normalize(),
+      normal,
+    ),
+  );
+  dialog.style.width =
+    Math.min(innerWidth * 0.92, ((innerHeight * width) / visibleH) * 0.87) +
+    "px";
+  dialog.style.height = ((innerHeight * height) / visibleH) * 0.9 + "px";
+  if (id === "stats") {
+    dialog.style.width =
+      ((innerHeight * width) / visibleH) * (portraitCard ? 0.902 : 0.934) +
+      "px";
+    dialog.style.height =
+      ((innerHeight * height) / visibleH) * (portraitCard ? 0.934 : 0.902) +
+      "px";
+  }
+  return {
+    position,
+    quaternion: rotation,
+    fov,
+    portraitCard,
+    pageWidth: (innerHeight * width) / visibleH,
+    pageHeight: (innerHeight * height) / visibleH,
+    shear: shear / height,
+  };
+}
+const travel = 990,
+  actionStart = travel * 0.6;
+function framePath(id) {
+  const to = destination(id);
+  const anchor = surfaces[id].getWorldPosition(new T.Vector3());
+  const offset = (pose) =>
+    pose.position
+      .clone()
+      .sub(anchor)
+      .applyQuaternion(pose.quaternion.clone().invert());
+  const start = offset(home),
+    end = offset(to);
+  return {
+    to,
+    anchor,
+    startDistance: start.length(),
+    endDistance: end.length(),
+    start: start.normalize(),
+    end: end.normalize(),
+  };
+}
+function requestView(id) {
+  if (id) {
+    inkReady = false;
+    flight = {
+      id,
+      path: framePath(id),
+      time: 0,
+      last: performance.now(),
+      opening: true,
+      total: actionStart + actionDuration[id],
+    };
+    document.body.classList.add("inspecting");
+    dialog.style.visibility = "hidden";
+  } else if (flight) {
+    if (!flight.opening) return;
+    // Reverse the prop first, then back the camera out from its current pose.
+    flight.returnFrom = Math.min(travel, flight.time);
+    if (flight.id !== "stats")
+      flight.time = flight.returnFrom + Math.max(0, flight.time - actionStart);
+    flight.opening = false;
+    flight.last = performance.now();
+  } else return;
+  dialog.classList.add("moving");
+  dialog.inert = true;
+  dirty = true;
+}
+document.addEventListener("inspect", (event) => requestView(event.detail));
+function fly(now) {
+  if (!flight || (!dialog.inert && flight.progress === 1)) return;
+  const { id, opening, total, path } = flight;
+  const dt = Math.max(0, now - flight.last);
+  flight.last = now;
+  const paused = document.body.classList.contains("paused");
+  flight.time = paused
+    ? opening
+      ? total
+      : 0
+    : T.MathUtils.clamp(flight.time + (opening ? dt : -1.28 * dt), 0, total);
+  const t =
+    Math.min(opening ? travel : flight.returnFrom, flight.time) / travel;
+  const f = t * t * t * (10 + t * (6 * t - 15));
+  const { anchor, start, end, to, startDistance, endDistance } = path;
+  const distance = startDistance * (endDistance / startDistance) ** f;
+  cam.quaternion.slerpQuaternions(home.quaternion, to.quaternion, f);
+  cam.position
+    .lerpVectors(start, end, f)
+    .setLength(distance)
+    .applyQuaternion(cam.quaternion)
+    .add(anchor);
+
+  const progress = Math.max(
+    0,
+    (flight.time -
+      (opening || id === "stats" ? actionStart : flight.returnFrom)) /
+      actionDuration[id],
+  );
+  // Track the view down toward the desk rather than leaving sky at the
+  // top of the frame while the windowsill moves up.
+  if (id === "stats" || id === "about") {
+    const shift = Math.min(0.8, f * 1.2);
+    cityCam.setViewOffset(
+      innerWidth,
+      innerHeight,
+      0,
+      innerHeight * (0.235 + shift),
+      innerWidth,
+      innerHeight,
+    );
+    document.querySelector("#sky").style.transform = outside.style.transform =
+      shift ? "translateY(" + -shift * 100 + "%)" : "";
+  }
+  const zoom = to.portraitCard ? smooth(t, 0.03, 1) : f;
+  cam.fov = T.MathUtils.lerp(home.fov, to.fov, zoom);
+  cam.updateProjectionMatrix();
+  if (progress !== flight.progress) {
+    actions[id](progress);
+    flight.progress = progress;
+  }
+  if (opening && flight.time === total) {
+    if (dialog.inert) {
+      dialog.inert = false;
+      dialog.classList.remove("moving");
+      closeButton.focus({ preventScroll: true });
+    }
+  } else if (!opening && flight.time === 0) {
+    flight = null;
+    dialog.inert = false;
+    dialog.classList.remove("moving");
+    dialog.style.visibility = "";
+    dialog.style.transform = "";
+    dialog.style.clipPath = "";
+    document.body.classList.remove("inspecting");
+    dialog.close();
+  }
+}
+function resize() {
+  cam.position.copy(home.position);
+  cam.quaternion.copy(home.quaternion);
+  const a = innerWidth / innerHeight,
+    s = Math.min(1, a / 1.52);
+  const portrait = a < 1.05;
+  const zoom = portrait ? Math.min(1.8, 1.05 / a) : 1;
+  cam.fov = (2 * Math.atan(0.425 * zoom) * 180) / Math.PI;
+  cam.aspect = a;
+  cam.updateProjectionMatrix();
+  home.copy(cam);
+  cityCam.aspect = a;
+  cityCam.setViewOffset(
+    innerWidth,
+    innerHeight,
+    0,
+    innerHeight * 0.235,
+    innerWidth,
+    innerHeight,
+  );
+  cityCam.updateMatrixWorld();
+  skyline.updateMatrixWorld();
+  frameBuildings(a);
+  city.scale.x = a / 1.6;
+  skyline.updateMatrixWorld();
+  city.scale.y = portrait ? 0.69 : 0.91;
+  city.position.y = city.scale.y - 1;
+  skyline.updateMatrixWorld();
+
+  room.scale.x = s * zoom;
+  room.position.y = portrait ? -1.86 : -0.92;
+  room.scale.y = portrait ? 1.01 : 1;
+  pc.scale.set(portrait ? 1.42 : 1, portrait ? 0.83 : 1, 1);
+  pc.position.x = portrait ? -1.32 : -1.76;
+  keyboard.position.x = portrait ? -0.3 : -0.12;
+  keyboard.scale.x = portrait ? 0.86 : 1;
+  journal.position.x = portrait ? 1.02 : 0.59;
+  journal.rotation.y = -0.025 - 0.215 * smooth(room.scale.x, 0.8, 1);
+  journal.scale.z = portrait ? 0.79 : 1;
+  pass.rotation.y = room.scale.x === 1 ? 0.29 : 0;
+  pass.scale.x = portrait ? 1.12 : 1;
+  pass.scale.z = room.scale.x * pass.scale.x;
+
+  deskLamp.position.x = portrait ? 3.16 : 2.58;
+  mug.position.x = portrait ? 2.24 : 1.68;
+  pass.position.x = portrait ? 2.39 : 1.97;
+  cardShadow.position.x = pass.position.x;
+  pass.getWorldPosition(cardPivot.position);
+  cardPivot.rotation.y = pass.rotation.y;
+  cardFaces.scale.setScalar(pass.scale.z);
+
+  [pc, mug, journal].forEach((o, i) => (shadows[i].position.x = o.position.x));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  outside.width = innerWidth;
+  outside.height = innerHeight;
+  world.updateMatrixWorld();
+  cam.updateMatrixWorld();
+  for (const { button, object, w, h, exterior } of targets) {
+    const p = object
+      .getWorldPosition(new T.Vector3())
+      .project(exterior ? cityCam : cam);
+    const scale = exterior
+      ? innerHeight / (0.85 * (27 - object.getWorldPosition(new T.Vector3()).z))
+      : innerHeight /
+        zoom /
+        (0.85 * (7 - object.getWorldPosition(new T.Vector3()).z));
+    Object.assign(button.style, {
+      left: (p.x + 1) * 50 + "%",
+      top: (1 - p.y) * 50 + "%",
+      width: w * scale * object.getWorldScale(new T.Vector3()).x + "px",
+      height: h * scale + "px",
+    });
+  }
+  if (flight) {
+    inkReady = false;
+    flight.path = framePath(flight.id);
+    flight.progress = null;
+  }
+  dirty = true;
+}
+resize();
+addEventListener("resize", resize);
+motion.hidden = false;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const paused = document.body.classList.contains("paused");
+  if (paused && !dirty) return;
+  fly(now);
+  const dt = previous ? Math.min((now - previous) / 1000, 0.08) : 0;
+  previous = now;
+  dirty = false;
+  if (!paused) {
+    elapsed += dt;
+    rippleWater(elapsed);
+  }
+  const night = weather.lighting(dt, paused || !elapsed);
+  for (const wall of walls)
+    wall.color.setRGB(0.65 + 0.35 * night, 0.74 + 0.26 * night, 1);
+  skyline.fog.color.set(0x62577e).lerp(haze, weather.day);
+
+  ambient.intensity = 1.47 - night * 0.65 + weather.day * 0.42;
+  sun.intensity = 1.8 - night * 1.25 + weather.day * 0.4;
+  const lit = lamp.ariaPressed === "true";
+  light.intensity = lit ? 6 : 0;
+  bulb.color.set(lit ? 0xffec9a : 0x544134);
+  const note = message.classList.contains("revealed")
+    ? message.textContent
+    : "";
+  if (
+    screen.name !== note &&
+    !(flight?.id === "projects" && flight.progress > 0)
+  ) {
+    displayScreen(note);
+    screen.name = note;
+  }
+  cursor.visible =
+    !(flight?.id === "projects" && flight.progress > 0) &&
+    (paused || elapsed % 1.08 < 0.59);
+  const lift = paused
+    ? 0
+    : Math.sin(Math.PI * Math.min(1, (elapsed - bounce) / 0.52));
+  mug.position.y = 1 + lift * 0.09;
+  mug.rotation.z = 0.07 * lift;
+  for (let i = 0; i < steam.length; i++) {
+    let p = (elapsed * 0.48 + i / 6) % 1;
+    steam[i].position.set(0.095 * Math.sin(8 * p + i), 0.62 + p * 0.62, 0);
+    steam[i].material.opacity = 0.19 * Math.sin(p * Math.PI);
+  }
+  const phase = (elapsed + 1.5) % 34,
+    progress = (phase % 17) / 8.6;
+  const direction = phase < 17 ? 1 : -1;
+  train.position.x = (progress * (62 + carPitch * 6) - 31) * direction;
+  if (train.scale.x !== direction) {
+    train.scale.x = direction;
+    for (const { face, sides } of trainSides)
+      face.material = sides[direction === 1 ? 0 : 1];
+  }
+  train.visible = progress < 1;
+  if (volume && audio.state === "running")
+    volume.gain.setTargetAtTime(
+      paused
+        ? 0
+        : 0.048 *
+            Math.max(0, Math.min(1, progress * 5, (1 - progress) * 5)) *
+            (1 + 0.09 * Math.cos(elapsed * 17)),
+      audio.currentTime,
+      0.09,
+    );
+  for (const [key, parts] of Object.entries(towers)) {
+    const age = active.has(key) ? (paused ? 4 : elapsed - active.get(key)) : -1;
+    parts.forEach((update) => update(age));
+    if (age >= 9) active.delete(key);
+  }
+  const age = active.has("river")
+    ? paused
+      ? 7.1
+      : elapsed - active.get("river")
+    : -1;
+  if (age >= 12) active.delete("river");
+  taxi.visible = age >= 0 && age < 12;
+  taxi.position.set(-1.9 + age * 0.545, -1, -5 + age * 1.5);
+  if (cam.aspect < 1.05) taxi.position.x += 1.27;
+  taxi.rotation.y = -1.29 + 0.32 * Math.sin(Math.max(0, age - 3) * 0.44);
+  taxi.scale.set(0.87, 0.87, Math.min(1.65, 0.87 / city.scale.x));
+  taxi.rotation.z = 0.023 * Math.sin(elapsed * 3);
+  wake.forEach((o, i) => {
+    const t = (elapsed + i * 0.29) % 1;
+    o.position.set(
+      -1.5 - t * 2.25,
+      -0.075,
+      Math.sin(i * 37) * (0.25 + t * 0.6),
+    );
+    o.scale.x = 0.3 * (1 - t);
+  });
+
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  weather.draw(ctx, elapsed);
+  renderer.clear();
+  renderer.render(skyline, cityCam);
+  renderer.clearDepth();
+  renderer.render(world, cam);
+  if (!document.body.classList.contains("ready")) {
+    document.body.classList.add("ready");
+    document.querySelector("#boot")?.remove();
+  }
+}
+requestAnimationFrame(frame);

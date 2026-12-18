@@ -4,130 +4,106 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tyler Gibbs</title>
-    <link rel="stylesheet" href="css/office.css" />
-    <script defer src="js/scene.js"></script>
-    <script defer src="js/office.js"></script>
-    <script defer src="js/weather.js"></script>
-    <script defer src="js/taxi.js"></script>
-    <script defer src="js/surprises.js"></script>
-    <script defer src="js/loop.js"></script>
+    <link rel="modulepreload" href="js/three/three.module.min.js" />
+    <link rel="stylesheet" href="css/office.css?v=3" />
+    <script defer src="js/office.js?v=3"></script>
+    <script defer src="js/weather.js?v=3"></script>
+    <script defer src="js/loop.js?v=3"></script>
+    <script type="module" src="js/office3d.js?v=3"></script>
   </head>
   <body>
-    <div id="arrival" role="status" hidden>
-      <svg
-        viewBox="0 0 32 32"
-        width="96"
-        height="96"
-        aria-hidden="true"
-        shape-rendering="crispEdges"
-      >
-        <path fill="#79514b" d="M3 3h26v25H3z" />
-        <path fill="#61577e" d="M5 5h22v20H5z" />
-        <path fill="#b77680" d="M5 13h22v12H5z" />
-        <path fill="#f6ad78" d="M5 16h22v9H5z" />
-        <path fill="#ffdf96" d="M21 9h3v1h1v3h-1v1h-3v-1h-1v-3h1z" />
-        <path
-          fill="#322d49"
-          d="M5 18h3v-6h1V8h1v4h2V8h1v4h1v9h4v-2h4v3h2v-5h3v9H5z"
-        />
-        <path
-          class="windows"
-          fill="#ffda8e"
-          d="M9 14h1v2H9zm3 3h1v2h-1zm-3 4h1v2H9zm10 0h2v1h-2zm6-2h1v2h-1z"
-        />
-        <path fill="#472f35" d="M15 4h2v22h-2zM4 15h24v1H4zM1 26h30v3H1z" />
-        <path fill="#ce8860" d="M1 26h30v1H1zM3 3h26v1H3z" />
-      </svg>
-      Opening the office…
-    </div>
+    <div id="boot" role="status" hidden><span>Opening the office</span></div>
     <script>
-      const arrival = document.getElementById("arrival");
-      arrival.hidden = false;
-      const minimumStay = new Promise((resolve) => setTimeout(resolve, 500));
-      // Keep the page accessible even if a deferred script or asset stalls.
-      const fallback = setTimeout(() => arrival.remove(), 8000);
-      window.addEventListener("load", async () => {
-        const images = [...document.querySelectorAll("#scene img")];
-
-        await Promise.allSettled([
-          minimumStay,
-          ...images.map((image) => image.decode()),
-        ]);
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            clearTimeout(fallback);
-            arrival.classList.add("ready");
-            setTimeout(() => arrival.remove(), 350);
-          }),
-        );
-      });
+      const bootScreen = document.getElementById("boot");
+      bootScreen.hidden = false;
+      // Preserve the HTML fallback on browsers without WebGL.
+      setTimeout(() => bootScreen.remove(), 8000);
     </script>
-    <header>
-      <nav aria-label="Office controls">
-        <button id="sound" aria-label="Sound" aria-pressed="false">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z" />
-            <path
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              d="M15 8q4 4 0 8m3-11q7 7 0 14"
-            />
-            <path stroke="currentColor" stroke-width="3" d="M3 3l18 18" />
-          </svg>
-        </button>
-        <button id="motion" aria-label="Pause animation"></button>
-      </nav>
-    </header>
     <main aria-label="Chicago corner office">
       <div id="scene">
-        <canvas id="sky" aria-hidden="true"></canvas
-        ><canvas id="outside" aria-hidden="true"></canvas>
-        <h1>Tyler Gibbs</h1>
-        <canvas id="motion-layer" aria-hidden="true"></canvas>
-        <button
-          class="spot monitor"
-          data-open="projects"
-          aria-label="Browse projects"
-        ></button>
-        <button
-          class="spot journal"
-          data-open="about"
-          aria-label="About Tyler"
-        ></button>
-        <button
-          class="spot pass"
-          data-open="stats"
-          aria-label="View my Chicago train rides"
-        ></button>
-        <button
-          class="spot lamp"
-          aria-label="Desk lamp"
-          aria-pressed="true"
-        ></button>
-        <output id="break" aria-live="polite"></output>
-        <button class="spot coffee" aria-label="Coffee break"></button>
-        <button
-          class="secret"
-          data-effect="tower"
-          aria-label="Light up the Willis Tower"
-        ></button>
-        <button
-          class="secret"
-          data-effect="hancock"
-          aria-label="Light up the Hancock Center"
-        ></button>
-        <button
-          class="secret"
-          data-effect="river"
-          aria-label="Call the Chicago Water Taxi"
-        ></button>
+        <canvas id="sky"></canvas><canvas id="outside"></canvas>
+      </div>
+      <details id="preview">
+        <summary>Preview</summary>
+        <div>
+          <label
+            >Season<select id="season">
+              <option>Winter</option>
+              <option>Spring</option>
+              <option>Summer</option>
+              <option>Autumn</option>
+            </select></label
+          >
+          <label
+            >Light<select id="light-time">
+              <option>Dawn</option>
+              <option>Daytime</option>
+              <option>Sunset</option>
+              <option>Night</option>
+              <option disabled>Custom</option>
+            </select></label
+          >
+          <label>Time<output id="clock-readout"></output></label>
+          <input
+            aria-label="Time of day"
+            id="time-slider"
+            type="range"
+            min="0"
+            max="1439"
+            step="1"
+          />
+          <label id="shower" hidden
+            >Summer rain<input type="checkbox" id="rain-check"
+          /></label>
+          <button id="use-clock">Use local time</button>
+        </div>
+      </details>
+      <button id="sound" aria-label="Sound" aria-pressed="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z" />
+          <path
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            d="M15 8q4 4 0 8m3-11q7 7 0 14"
+          />
+          <path stroke="currentColor" stroke-width="3" d="M3 3l18 18" />
+        </svg>
+      </button>
+      <button
+        class="spot lamp"
+        aria-label="Desk lamp"
+        aria-pressed="true"
+      ></button>
+      <output id="break" aria-live="polite"></output>
+      <button class="spot coffee" aria-label="Coffee break"></button>
+      <button
+        class="secret"
+        data-effect="tower"
+        aria-label="Light up the Willis Tower"
+      ></button>
+      <button
+        class="secret"
+        data-effect="hancock"
+        aria-label="Light up the Hancock Center"
+      ></button>
+      <button
+        class="secret"
+        data-effect="river"
+        aria-label="Call the Chicago Water Taxi"
+      ></button>
+
+      <h1>Tyler Gibbs</h1>
+      <button id="motion" hidden aria-label="Pause animation"></button>
+      <div class="fallback">
+        <button data-open="projects">Projects</button
+        ><button data-open="about">About</button
+        ><button data-open="stats">‘L’ Rides</button>
       </div>
     </main>
-    <dialog aria-label="Office">
+    <dialog aria-label="Tyler Gibbs">
       <div class="bar">
-        <span id="context"></span
-        ><button id="close">Close</button>
+        <button id="close">← Desk</button>
       </div>
       <section id="about">
         <div class="page">
@@ -136,14 +112,13 @@
             I write software in fintech. After work, I’m usually tinkering with
             a project of my own.
           </p>
+        </div>
+        <div class="page links">
           <p>
             So far, that’s meant digging into Chicago’s bike trips, solving word
             puzzles, and turning Stardew Valley into a roguelike.
           </p>
-        </div>
-        <div class="page links">
-          <img src="img/scene/shared/sketch.svg" alt="" />
-          <button data-open="projects">Flip through my projects →</button>
+          <button data-open="projects">My projects →</button>
           <div class="social">
             <a href="https://github.com/tylergibbs2">GitHub ↗</a>
             <a href="https://www.linkedin.com/in/tyler-gibbs/">LinkedIn ↗</a>
@@ -152,7 +127,7 @@
       </section>
       <section id="projects">
         <h2>Projects</h2>
-        <div class="path">~/tyler/<strong>projects</strong></div>
+
         <ul>
           <li>
             <a href="https://github.com/tylergibbs2/Tsundoku">Tsundoku</a>
@@ -170,7 +145,6 @@
             >
           </li>
         </ul>
-        <div class="status">⑂ main <span>7 projects</span></div>
       </section>
       <section id="stats">
         <h2>
