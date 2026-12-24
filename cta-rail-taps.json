@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-23T12:53:27.959466",
-  "total_taps": 33,
+  "last_updated": "2026-12-24T12:57:54.291363",
+  "total_taps": 32,
   "rail_taps": [
     {
       "line": "Red",
@@ -225,13 +225,6 @@
       "date": "2026-06-27T20:35:56+00:00",
       "location_route": "Blue-O'Hare",
       "original_location_route": "Blue-O'Hare"
-    },
-    {
-      "line": "Blue",
-      "station": "Lake Wells",
-      "date": "2026-06-26T22:26:02+00:00",
-      "location_route": "Blue-Lake_Wells",
-      "original_location_route": "Blue-Lake_Wells"
     }
   ]
 }
