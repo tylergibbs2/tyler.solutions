@@ -125,8 +125,8 @@ const landmarks = [];
 function frameBuildings(a) {
   const t = Math.max(0, Math.min(1, (1.15 - a) / 0.7));
   for (const [object, x, offset] of landmarks) {
-    object.position.x = x + offset * t;
-    object.scale.x = 1 + 0.53 * t;
+    // Move landmarks into narrow views without squeezing the skyline.
+    object.position.x = (x + offset * t) * Math.min(1, a / (1.6 * city.scale.x));
   }
 }
 const walls = [];
@@ -308,8 +308,8 @@ const water = texture(1024, 512, (c) => {
   }
 });
 // Ripple the reflections in texture space so the waterline stays fixed.
-const riverSurface = new T.PlaneGeometry(60, 24, 24, 96);
-mesh(city, riverSurface, water, 0, -1.15, 3).rotation.x = -Math.PI / 2;
+const riverSurface = new T.PlaneGeometry(60, 32, 24, 96);
+mesh(city, riverSurface, water, 0, -1.15, 7).rotation.x = -Math.PI / 2;
 const riverUV = riverSurface.attributes.uv;
 const stillUV = riverUV.clone();
 riverUV.setUsage(T.DynamicDrawUsage);
@@ -327,8 +327,10 @@ function rippleWater(time) {
   }
   riverUV.needsUpdate = true;
 }
-target("[data-effect=river]", group(city, 2.95, -1, 4.7), 9, 2.65, true);
+const riverTarget = group(city);
+target("[data-effect=river]", riverTarget, 9, 2.65, true);
 const taxi = group(city, 0, -1, 3);
+taxi.scale.setScalar(0.87);
 const yellow = new T.MeshLambertMaterial({
     color: 0xffb716,
     flatShading: true,
@@ -601,12 +603,12 @@ for (let x of [-5.8, 5.8]) {
   box(room, black, x, 3, -1.75, 0.15, 13, 0.27);
   box(room, wood, x - 0.08, 3, -1.64, 0.032, 13, 0.08);
 }
-for (let y of [1.29, 12]) box(room, black, 0, y, -1.75, 22, 0.13, 0.34);
+box(room, black, 0, 1.29, -1.75, 22, 0.13, 0.34);
 box(room, wood, 0, 1.18, -1.55, 22, 0.16, 0.7);
 // Solid backing under the seams and behind the sill, including grazing views.
-box(room, 0x351b1b, 0, 0.78, 2.1, 22, 0.4, 7.9);
+box(room, 0x351b1b, 0, 0.78, 3.5, 22, 0.4, 10.7);
 box(room, 0x371d1b, 0, 0.93, -1.53, 22, 0.45, 0.52);
-for (let i = 0; i < 20; i++)
+for (let i = 0; i < 28; i++)
   box(room, wood, 0, 0.89, -1.18 + i * 0.35, 22, 0.22, 0.344);
 // Computer
 function shadow(x, z, w, d) {
@@ -1234,7 +1236,6 @@ function printPages() {
   c.save();
   c.scale(canvas.width / width, canvas.height / height);
   c.translate(width / 2, height / 2);
-  c.transform(1, 0, flight.path.to.shear, 1, 0, 0);
   c.translate(-innerWidth / 2, -innerHeight / 2);
   const bounds = dialog.getBoundingClientRect();
   c.beginPath();
@@ -1422,13 +1423,7 @@ function destination(id) {
   const up = new T.Vector3().setFromMatrixColumn(m, 1);
   const normal = new T.Vector3().crossVectors(right, up).normalize();
   let width = right.length() * plane.geometry.parameters.width;
-  // Portrait framing scales the desk horizontally. Account for the projected
-  // page skew so the ink stays aligned with the HTML link targets.
-  const shear =
-    (up.dot(right) / right.length()) * plane.geometry.parameters.height;
-  let height = Math.sqrt(
-    (up.length() * plane.geometry.parameters.height) ** 2 - shear ** 2,
-  );
+  let height = up.length() * plane.geometry.parameters.height;
   const portraitCard = id === "stats" && home.aspect < 0.86;
   if (portraitCard) [width, height] = [height, width];
   const visibleH =
@@ -1474,7 +1469,6 @@ function destination(id) {
     portraitCard,
     pageWidth: (innerHeight * width) / visibleH,
     pageHeight: (innerHeight * height) / visibleH,
-    shear: shear / height,
   };
 }
 const travel = 990,
@@ -1599,6 +1593,7 @@ function resize() {
   const a = innerWidth / innerHeight,
     s = Math.min(1, a / 1.52);
   const portrait = a < 1.05;
+  const tall = a < 0.65;
   const zoom = portrait ? Math.min(1.8, 1.05 / a) : 1;
   cam.fov = (2 * Math.atan(0.425 * zoom) * 180) / Math.PI;
   cam.aspect = a;
@@ -1614,37 +1609,45 @@ function resize() {
     innerHeight,
   );
   cityCam.updateMatrixWorld();
-  skyline.updateMatrixWorld();
-  frameBuildings(a);
-  city.scale.x = a / 1.6;
-  skyline.updateMatrixWorld();
-  city.scale.y = portrait ? 0.69 : 0.91;
+  city.scale.setScalar(portrait ? 0.69 : 0.91);
   city.position.y = city.scale.y - 1;
+  riverTarget.position.set(tall ? 1.6 : 2.95, -1, tall ? -3 : 4.7);
+  frameBuildings(a);
   skyline.updateMatrixWorld();
 
-  room.scale.x = s * zoom;
-  room.position.y = portrait ? -1.86 : -0.92;
-  room.scale.y = portrait ? 1.01 : 1;
-  pc.scale.set(portrait ? 1.42 : 1, portrait ? 0.83 : 1, 1);
-  pc.position.x = portrait ? -1.32 : -1.76;
-  keyboard.position.x = portrait ? -0.3 : -0.12;
-  keyboard.scale.x = portrait ? 0.86 : 1;
-  journal.position.x = portrait ? 1.02 : 0.59;
+  // Fit the desk uniformly, keeping the tabletop (local y = 1) in place.
+  room.scale.setScalar(s * zoom);
+  room.position.y = 0.08 - 0.64 * (zoom - 1) - room.scale.y;
+  pc.scale.setScalar(tall ? 1.62 : portrait ? 1.28 : 1);
+  pc.position.x = tall ? -1.58 : portrait ? -1.32 : -1.76;
+  keyboard.position.x = portrait ? -0.55 : -0.12;
+  keyboard.scale.setScalar(portrait ? 0.86 : 1);
+  // Stagger the controls in depth so each has room for a finger.
+  journal.scale.setScalar(tall ? 1.38 : 1);
+  journal.position.set(tall ? 1.12 : portrait ? 0.97 : 0.59, 1.054, tall ? 2.55 : 1.25);
   journal.rotation.y = -0.025 - 0.215 * smooth(room.scale.x, 0.8, 1);
-  journal.scale.z = portrait ? 0.79 : 1;
   pass.rotation.y = room.scale.x === 1 ? 0.29 : 0;
-  pass.scale.x = portrait ? 1.12 : 1;
-  pass.scale.z = room.scale.x * pass.scale.x;
+  pass.scale.setScalar(tall ? 1.65 : portrait ? 1.12 : 1);
 
-  deskLamp.position.x = portrait ? 3.16 : 2.58;
-  mug.position.x = portrait ? 2.24 : 1.68;
-  pass.position.x = portrait ? 2.39 : 1.97;
+  deskLamp.scale.setScalar(tall ? 1.42 : 1);
+  deskLamp.position.x = portrait ? 2.94 : 2.58;
+  mug.scale.setScalar(tall ? 1.65 : 1);
+  mug.position.set(tall ? 1.87 : portrait ? 2.24 : 1.68, 1, tall ? 0.82 : 0.49);
+  pass.position.set(
+    tall ? 1.45 : portrait ? 2.39 : 1.97,
+    1.032,
+    tall ? 4.35 : 1.58,
+  );
+  cardShadow.position.z = pass.position.z;
   cardShadow.position.x = pass.position.x;
   pass.getWorldPosition(cardPivot.position);
   cardPivot.rotation.y = pass.rotation.y;
-  cardFaces.scale.setScalar(pass.scale.z);
+  cardFaces.scale.setScalar(room.scale.x * pass.scale.x);
 
-  [pc, mug, journal].forEach((o, i) => (shadows[i].position.x = o.position.x));
+  [pc, mug, journal].forEach((o, i) => {
+    shadows[i].position.x = o.position.x;
+    shadows[i].position.z = o.position.z;
+  });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   outside.width = innerWidth;
@@ -1660,11 +1663,12 @@ function resize() {
       : innerHeight /
         zoom /
         (0.85 * (7 - object.getWorldPosition(new T.Vector3()).z));
+    const size = object.getWorldScale(new T.Vector3());
     Object.assign(button.style, {
       left: (p.x + 1) * 50 + "%",
       top: (1 - p.y) * 50 + "%",
-      width: w * scale * object.getWorldScale(new T.Vector3()).x + "px",
-      height: h * scale + "px",
+      width: Math.max(48, w * scale * size.x) + "px",
+      height: Math.max(48, h * scale * size.y) + "px",
     });
   }
   if (flight) {
@@ -1757,7 +1761,6 @@ function frame(now) {
   taxi.position.set(-1.9 + age * 0.545, -1, -5 + age * 1.5);
   if (cam.aspect < 1.05) taxi.position.x += 1.27;
   taxi.rotation.y = -1.29 + 0.32 * Math.sin(Math.max(0, age - 3) * 0.44);
-  taxi.scale.set(0.87, 0.87, Math.min(1.65, 0.87 / city.scale.x));
   taxi.rotation.z = 0.023 * Math.sin(elapsed * 3);
   wake.forEach((o, i) => {
     const t = (elapsed + i * 0.29) % 1;
