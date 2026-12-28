@@ -1435,8 +1435,6 @@ for (let j = 0; j < 6; j++) {
 // are taller than this plane, so they trim its ends.
 let trainGlow = 0;
 const trainLength = (5 * carPitch + 5.6) * trainScale;
-// Where the axles of one car sit, front to back, for the sound of the wheels.
-const axles = [2.18, 1.5, -1.5, -2.18].map((x) => x * trainScale);
 const reflectionWidth = 20;
 const trainReflection = (() => {
   // One band to a car, from the left. The car with its lights out has none.
@@ -1692,8 +1690,6 @@ const pane = new T.ShaderMaterial({
   uniforms: {
     night: { value: 0 }, lampOn: { value: 1 }, lampAt: { value: new T.Vector2(2, 2.8) },
     frost: { value: 0 }, rain: { value: 0 }, time: { value: 0 },
-    // A knock moves the reflections, and nothing that lies on the glass.
-    shake: { value: 0 },
   },
   vertexShader: `
     varying vec2 at;
@@ -1702,7 +1698,7 @@ const pane = new T.ShaderMaterial({
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
   fragmentShader: `
-    uniform float night, lampOn, frost, rain, time, shake;
+    uniform float night, lampOn, frost, rain, time;
     uniform vec2 lampAt;
     varying vec2 at;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
@@ -1722,7 +1718,7 @@ const pane = new T.ShaderMaterial({
     void main() {
       vec4 c = vec4(0.62, 0.8, 0.8, 0.035);
       // Slanted glare in the two outer thirds, clear of the middle.
-      float d = at.x + at.y * 0.55 + shake;
+      float d = at.x + at.y * 0.55;
       float glare = streak(d, -2.75, -1.75) + 0.8 * streak(d, -1.6, -1.42)
         + 0.9 * streak(d, 5.25, 6.0) + 0.7 * streak(d, 6.15, 6.3);
       glare *= smoothstep(1.4, 3.6, at.y);
@@ -1731,7 +1727,7 @@ const pane = new T.ShaderMaterial({
       float edge = min(5.72 - abs(at.x), at.y - 1.36);
       c = over(vec4(0.03, 0.03, 0.06, 0.3 * (1.0 - smoothstep(0.0, 0.3, edge))), c);
       // The lamp's glow, caught in the dark glass around it.
-      vec2 l = (at - lampAt + vec2(shake, 0.0)) * vec2(0.7, 1.0);
+      vec2 l = (at - lampAt) * vec2(0.7, 1.0);
       c = over(vec4(1.0, 0.62, 0.3, 0.3 * exp(-dot(l, l) * 1.1) * night * lampOn), c);
       if (rain > 0.0) {
         // Beads that sit still, and a few that gather and run.
@@ -2382,9 +2378,8 @@ merge(mug, steam);
 merge(room, [pass, mugShadow, glazing]);
 // Built after the merge, since the bird moves on its own.
 const pigeon = buildPigeon({
-  T, renderer, world, room, cam, glazing, requestDraw,
+  T, renderer, world, room, cam, requestDraw,
   shadow: shadow(0, 0, 1, 1),
-  shake: pane.uniforms.shake,
   ledge: (x) => 1.355 + (ledgeSnow.visible ? snowDepth(Math.round(x / 0.55 + 19.5)) : 0),
   busy: () => Boolean(flight),
   fair: () => !weather.exterior.rain && weather.exterior.night < 0.6,
@@ -2803,7 +2798,6 @@ function turnPage(t) {
   loose.visible = p < 1;
   noteMesh.visible = p > 0;
   noteOpen = smooth(p, 0.04, 0.5);
-  sounds.page(p);
   const bend = [];
   let x = 0,
     y = 0;
@@ -3006,9 +3000,6 @@ const travel = 990,
   actionStart = travel * 0.6;
 // How far the exterior has panned up out of sight, for views looking down.
 let panned = 0;
-// How near the camera is to the desk, from 0 at home to 1 on arrival. The city
-// is heard less clearly from there.
-let closeness = 0;
 function framePath(id, from = home, to = destination(id)) {
   const anchor = surfaces[id].getWorldPosition(new T.Vector3());
   const offset = (pose) =>
@@ -3024,8 +3015,6 @@ function framePath(id, from = home, to = destination(id)) {
     from: { quaternion: from.quaternion.clone(), fov: from.fov },
     panFrom: from === home ? 0 : panned,
     panTo: id === "projects" ? 0 : 0.8,
-    nearFrom: from === home ? 0 : closeness,
-    nearTo: 1,
     startDistance: start.length(),
     endDistance: end.length(),
     start: start.normalize(),
@@ -3046,7 +3035,6 @@ function headHome() {
   flight.path = framePath(id, home, to);
   flight.path.endDistance /= standBack(id, to, 1, progress);
   flight.path.panTo = panned;
-  flight.path.nearTo = closeness;
   flight.returnFrom = travel;
   flight.time = travel + progress * actionDuration[id];
   flight.apart = true;
@@ -3117,7 +3105,6 @@ function fly(now) {
   const t =
     Math.min(opening ? travel : flight.returnFrom, flight.time) / travel;
   const f = t * t * t * (10 + t * (6 * t - 15));
-  closeness = T.MathUtils.lerp(path.nearFrom, path.nearTo, f);
   const { anchor, start, end, to, startDistance, endDistance } = path;
   let distance = startDistance * (endDistance / startDistance) ** f;
   const progress = Math.max(
@@ -3495,11 +3482,6 @@ function frame(now) {
       audio.currentTime,
       0.09,
     );
-  sounds.update(elapsed, closeness, resting);
-  if (train.visible && !resting)
-    sounds.train(elapsed, train.position.x * direction,
-      (2 * run + carPitch * 6 * trainScale) / 12, carPitch * trainScale, axles,
-      trainLength, direction, Math.max(0, Math.min(1, progress * 5, (1 - progress) * 5)));
   renderer.clear();
   if (exterior) {
     nightlife.update(dt, paused, weather.exterior);
@@ -3538,10 +3520,6 @@ function drawExterior(paused) {
   if (age >= taxiTime) active.delete("river");
   taxi.visible = wake.visible = age >= 0 && age < taxiTime;
   if (taxi.visible) updateTaxi(age);
-  // One call on the horn as the bow comes out from under the bridge.
-  if (taxiAge < taxiHorn && age >= taxiHorn && age < taxiHorn + 0.5)
-    sounds.cue("horn", { pan: taxi.position.x * 0.06 });
-  taxiAge = age;
 
   // On a clear day there is nothing to draw, so leave the canvas alone.
   if (weather.falling || painted) {
@@ -3561,9 +3539,6 @@ for (let z = -18.5; z < 22.5;) {
 }
 const taxiTime = (trip.length - 1) * taxiStep;
 const taxiStill = trip.findIndex((z) => z > 6) * taxiStep;
-const taxiHorn = trip.findIndex((z) => z > -12) * taxiStep;
-let taxiAge = -1;
-cues.horn = () => sounds.cue("horn");
 // Where the boat is, and which way it points, at any moment of the trip.
 function taxiAt(age) {
   const at = Math.max(0, Math.min(trip.length - 1.001, age / taxiStep));

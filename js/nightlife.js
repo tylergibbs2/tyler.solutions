@@ -124,16 +124,22 @@ export function buildNightlife({ T, city, lights, cues }) {
   // so arrivals cross from left to right, going away. That shows the starboard
   // side, whose light is green.
   const planes = crowd(new T.PlaneGeometry(),
-    new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }), 6);
-  [0xffe6bd, 0x4fe08a, 0xffffff, 0xffe6bd, 0x4fe08a, 0xffffff]
-    .forEach((color, i) => planes.setColorAt(i, new T.Color(color)));
+    new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }), 14);
+  // Body, tail and wing, barely lighter than the sky, then the lights: a warm
+  // one at the nose, green on the wing, and the strobe.
+  const hull = [0x6f6c9e, 0x625f90, 0x8582b3, 0x8b88ba];
+  [0, 7].forEach((from) => [...hull, 0xffe2b0, 0x52f08e, 0xffffff]
+    .forEach((color, i) => planes.setColorAt(from + i, new T.Color(color))));
   // Beyond the last buildings, so that they pass behind every roof.
   const far = -78, trail = 26;
   let flight = null, next = 35 + 60 * chance();
   function launch() {
     flight = { age: 0, pair: chance() < 0.28, high: chance() };
   }
-  cues.plane = launch;
+  cues.plane = () => {
+    launch();
+    flight.shown = true;
+  };
   function fly(dt, still, { night, rain, clouds }) {
     if (!still) {
       next -= dt;
@@ -150,12 +156,15 @@ export function buildNightlife({ T, city, lights, cues }) {
     const s = city.scale.x;
     const depth = 27 - far * s;
     // What one CSS pixel and half the window measure at that distance.
-    const px = 0.85 * depth / innerHeight / s, half = 0.425 * innerWidth / innerHeight * depth / s;
-    planes.material.opacity = 0.85 * Math.min(1, (night - 0.3) / 0.5) * (1 - 0.8 * clouds);
+    const px = 0.85 * depth / innerHeight / s * Math.max(1, innerHeight / 760), half = 0.425 * innerWidth / innerHeight * depth / s;
+    planes.material.opacity = Math.min(1, (night - 0.3) / 0.5) * (1 - 0.35 * clouds);
+    // A test flight starts well inside the window.
+    if (flight.shown) flight.age = 0.44 * half / (20 * px);
+    flight.shown = false;
     let flying = false;
     for (let n = 0; n < 2; n++) {
       const age = flight.age - n * trail;
-      const x = -half + age * 15 * px;
+      const x = -half + age * 20 * px;
       const on = age > 0 && x < half && (!n || flight.pair);
       flying ||= on || (n && flight.pair && age <= 0);
       // A steady rate of descent, whatever the width of the window.
@@ -163,10 +172,16 @@ export function buildNightlife({ T, city, lights, cues }) {
       const beat = (age + n * 0.6) % 1.4;
       const flash = !still && (beat < 0.06 || (beat > 0.17 && beat < 0.23));
       const size = on ? px : 0;
-      place(planes, n * 3, x, y, far, 1.3 * size, 1.3 * size, 1);
-      place(planes, n * 3 + 1, x + 2.6 * px, y - 0.3 * px, far, 1.1 * size, 1.1 * size, 1);
-      place(planes, n * 3 + 2, x + 1.2 * px, y + 0.7 * px, far + 0.01,
-        flash ? 2 * size : 0, flash ? 2 * size : 0, 1);
+      let i = n * 7;
+      const part = (dx, dy, w, h, turn = 0) =>
+        place(planes, i++, x + dx * px, y + dy * px, far + i * 0.002, w * size, h * size, 1, turn);
+      part(0, 0, 15, 2.2, -0.05);
+      part(8, -0.3, 2.4, 1.4, -0.05);
+      part(-6.8, 2.4, 2.4, 4, 0.35);
+      part(-2, -1.4, 8, 1.5, 0.42);
+      part(8.6, -0.6, 2, 2);
+      part(-4.2, -2.6, 2.2, 2.2);
+      part(-1, 1.8, flash ? 4 : 0, flash ? 4 : 0);
     }
     if (!flying) flight = null;
     planes.instanceMatrix.needsUpdate = true;

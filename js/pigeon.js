@@ -1,5 +1,4 @@
-// A pigeon that very rarely lands on the ledge outside, and knocking on the
-// glass. The bird is one skinned mesh of a few faceted pieces, so it takes one
+// A pigeon that very rarely lands on the ledge outside. The bird is one skinned mesh of a few faceted pieces, so it takes one
 // draw, plus one for the shadow at its feet, and none while it is away.
 
 // Its own rolls, so the seeded city and the glints keep their sequences.
@@ -171,7 +170,7 @@ function model(T) {
 
 // ledge(x) is the height of the ledge there, snow included. busy() is true while
 // an object on the desk is open, and fair() when a pigeon would be about.
-export function buildPigeon({ T, renderer, world, room, cam, glazing, shadow, ledge, busy, fair, shake, requestDraw }) {
+export function buildPigeon({ T, renderer, world, room, cam, shadow, ledge, busy, fair, requestDraw }) {
   const smooth = T.MathUtils.smoothstep, lerp = T.MathUtils.lerp;
   const { bird, bones } = model(T);
   // Clicks look past it: it is behind the glass.
@@ -438,7 +437,6 @@ export function buildPigeon({ T, renderer, world, room, cam, glazing, shadow, le
     }
     if (before < crouch) {
       bones.body.rotation.x = leg.step = 0;
-      document.dispatchEvent(new CustomEvent("cue", { detail: { name: "wings" } }));
     }
     const t = Math.min(1, (clock - crouch) / (spooked ? 2 : 2.5));
     const u = t ** 1.25;
@@ -470,32 +468,6 @@ export function buildPigeon({ T, renderer, world, room, cam, glazing, shadow, le
     }
   }
 
-  // Knocking. Only the bare glass counts, so check that nothing on the desk or
-  // around the window is in front of it.
-  const ray = new T.Raycaster(), aim = new T.Vector2();
-  const shown = (o) => !o || (o.visible && shown(o.parent));
-  function onGlass(x, y) {
-    ray.setFromCamera(aim.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), cam);
-    const first = ray.intersectObject(world, true).find(({ object }) => object === glazing ||
-      (![object.material].flat()[0].transparent && shown(object)));
-    return first?.object === glazing;
-  }
-  let knocked = -Infinity, tremble = 0;
-  document.addEventListener("click", (event) => {
-    if (busy() || event.target.closest?.("button, a, dialog, .controls")) return;
-    const now = performance.now();
-    if (now - knocked < 380 || !onGlass(event.clientX, event.clientY)) return;
-    knocked = now;
-    tremble = 0.4;
-    document.dispatchEvent(new CustomEvent("knock"));
-    document.dispatchEvent(new CustomEvent("cue", { detail: { name: "knock" } }));
-    if (state === "arrive" || (state === "perch" && act === "settle")) spooked = true;
-    if (state !== "perch" || act === "settle") return;
-    const away = Math.hypot(event.clientX - spot.left, event.clientY - spot.top) / spot.tall;
-    // Close by, or for the second time, is too much for it.
-    if (away < 6 || act === "alert") leave(true);
-    else startle(1.8);
-  });
   document.addEventListener("pointermove", ({ pointerType, clientX, clientY }) => {
     pointer.on = pointerType !== "touch";
     pointer.x = clientX;
@@ -506,7 +478,7 @@ export function buildPigeon({ T, renderer, world, room, cam, glazing, shadow, le
   document.addEventListener("pointerdown", ({ pointerType, clientX, clientY }) => {
     if (pointerType !== "touch" || busy() || state !== "perch" ||
       document.body.classList.contains("paused")) return;
-    if (Math.hypot(clientX - spot.left, clientY - spot.top) > spot.tall * 2.2) return;
+    if (Math.hypot(clientX - spot.left, clientY - spot.top) > Math.max(70, spot.tall * 2.2)) return;
     if (act === "settle") spooked = true;
     else leave(true);
   }, { passive: true });
@@ -544,10 +516,6 @@ export function buildPigeon({ T, renderer, world, room, cam, glazing, shadow, le
       requestDraw();
     },
     update(dt) {
-      if (tremble > 0) {
-        tremble = dt ? Math.max(0, tremble - dt) : 0;
-        shake.value = 0.022 * (tremble / 0.4) ** 2 * Math.sin(tremble * 75);
-      }
       if (!dt) return;
       if (state === "away") {
         // Nothing lands while the desk is in use or a pointer rests by the ledge.
