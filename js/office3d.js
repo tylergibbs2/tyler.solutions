@@ -18,6 +18,8 @@ const group = (parent = world, x = 0, y = 0, z = 0) => {
   g.position.set(x, y, z);
   return g;
 };
+// Ways to bring on the rare events right away, by name, for testing.
+const cues = {};
 const city = group(),
   room = group();
 const cube = new T.BoxGeometry(),
