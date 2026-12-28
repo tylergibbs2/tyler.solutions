@@ -7,6 +7,12 @@ const weather = (() => {
   const holidays = {
     "1-1": "newyear", "3-17": "patrick", "10-31": "halloween", "12-24": "christmas", "12-25": "christmas",
   };
+  function holidayOn(date) {
+    const month = date.getMonth() + 1, day = date.getDate();
+    // Chicago dyes the river for the parade, on the last Saturday up to the 17th.
+    if (month === 3 && date.getDay() === 6 && day > 10 && day <= 17) return "patrick";
+    return holidays[month + "-" + day] ?? "";
+  }
   let holiday, season, night, mode, day, hour, skyX, moonlight;
   // What the control panel (js/panel.js) has asked for. The clock keeps running
   // from the time it was set to, and null leaves the rest to the calendar.
@@ -21,7 +27,7 @@ const weather = (() => {
     6 + 1.45 * Math.cos(((month - 5) * Math.PI) / 6);
   function update() {
     const now = new Date(Date.now() + asked.shift);
-    holiday = holidays[now.getMonth() + 1 + "-" + now.getDate()] ?? "";
+    holiday = holidayOn(now);
     // A season that was asked for has the light of its middle month.
     const month = asked.season === null ? now.getMonth() : asked.season * 3;
     hour = now.getHours() + now.getMinutes() / 60;
