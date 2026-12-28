@@ -154,6 +154,7 @@ function build(cues, liveries) {
       press("Stay safe Lolla", hidden("tower", "On the Willis Tower")),
       press("Block game", hidden("hancock", "On the Hancock")),
       press("Fireworks", run(() => { night(); cues.fireworks(); }, "Behind the skyline")),
+      press("Star Destroyer", run(() => { night(); cues.ship(); }, "Coming in from the right")),
     )),
     el("div", { className: "stack" }, set("Train", wraps, row(
       press("Send a train", run(() => cues.train(wraps.value), coming)),
