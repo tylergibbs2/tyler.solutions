@@ -467,8 +467,33 @@ body:not(.ready) .window {
   height: var(--task);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px;
+  white-space: nowrap;
   padding: 4px 0.9em 4px calc(8.6em + 10px);
+}
+.taskbar time {
+  margin-left: auto;
+}
+.taskbar button {
+  align-self: stretch;
+  min-height: 0;
+  padding: 0 1em;
+  box-shadow:
+    inset 2px 2px var(--light),
+    inset -2px -2px var(--shade);
+}
+.taskbar button:hover {
+  background: #e8dec8;
+  text-decoration: none;
+}
+.taskbar button:active {
+  box-shadow:
+    inset 2px 2px var(--shade),
+    inset -2px -2px var(--light);
+}
+.taskbar button:focus-visible {
+  outline: 2px dotted var(--ink);
+  outline-offset: -6px;
 }
 .taskbar span {
   display: flex;

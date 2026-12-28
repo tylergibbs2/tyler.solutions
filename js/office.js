@@ -56,18 +56,25 @@ setTimeout(() => {
 }, 8000);
 function show(id) {
   if (dialog.open && document.body.classList.contains("ready")) {
-    if (closing || dialog.dataset.view !== id) hide();
+    // Go straight from one object to another, unless it is already closing.
+    if (closing) hide();
+    else if (dialog.dataset.view !== id)
+      document.dispatchEvent(new CustomEvent("switchview", { detail: id }));
     return;
   }
   closing = false;
-  dialog.dataset.view = id;
-  for (const section of dialog.querySelectorAll("section"))
-    section.hidden = section.id !== id;
-  dialog.ariaLabel = document.querySelector("#" + id + " h2").textContent;
+  fillView(id);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   closeButton.focus({ preventScroll: true });
   inspect(id);
+}
+function fillView(id) {
+  dialog.dataset.view = id;
+  for (const section of dialog.querySelectorAll("section"))
+    section.hidden = section.id !== id;
+  dialog.ariaLabel = document.querySelector("#" + id + " h2").textContent;
+  dialog.scrollTop = 0;
 }
 function hide() {
   closing = dialog.open;

@@ -22,6 +22,10 @@ Each season sets the tree and planter colors in `js/river.js`. Trees are placed 
 
 The `pane` shader draws the glare, the lamp reflected at night, rain on the glass and winter frost in one pass. The walls, drapes and pictures beside the window hide the ends of the city on wide screens, and `coveredSides` skips drawing the city behind them.
 
+## Moving between views
+
+Opening one object from another (`switchview`) puts the first away with the camera held still, then flies directly to the second. Only leaving for the desk passes through the home pose.
+
 ## Drawing
 
 `merge()` in `js/office3d.js` bakes everything under a group into one mesh per material once the scene is built. Anything that moves, hides or changes color on its own needs its own group or material, or a place in the `keep` list. Wrap a material in `fixed()` only if its color never changes. The skyline shares one window atlas. The two landmark towers keep their own textures because their windows animate.

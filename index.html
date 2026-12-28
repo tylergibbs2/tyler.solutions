@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tyler Gibbs</title>
     <link rel="modulepreload" href="js/three/three.module.min.js" />
-    <link rel="stylesheet" href="css/office.css?v=13" />
-    <script defer src="js/office.js?v=4"></script>
+    <link rel="stylesheet" href="css/office.css?v=14" />
+    <script defer src="js/office.js?v=5"></script>
     <script defer src="js/weather.js?v=7"></script>
     <script defer src="js/loop.js?v=4"></script>
     <script type="module" src="js/desktop.js?v=2"></script>
-    <script type="module" src="js/office3d.js?v=18"></script>
+    <script type="module" src="js/office3d.js?v=19"></script>
   </head>
   <body>
     <div id="boot" role="status" hidden><span>Opening the office</span></div>
@@ -100,49 +100,49 @@
           <h2>Projects</h2>
           <ul>
             <li>
-              <a data-app="tsundoku" data-kind="Python app" href="https://github.com/tylergibbs2/Tsundoku">
+              <a target="_blank" rel="noopener" data-app="tsundoku" data-kind="Python app" href="https://github.com/tylergibbs2/Tsundoku">
                 <canvas width="16" height="16" aria-hidden="true"></canvas>
                 <span class="name">Tsundoku</span>
                 <span class="what">Follows anime over RSS, then downloads, renames and sorts each new episode.</span>
               </a>
             </li>
             <li>
-              <a data-app="divvy" data-kind="Data" href="projects/divvy/">
+              <a target="_blank" rel="noopener" data-app="divvy" data-kind="Data" href="projects/divvy/">
                 <canvas width="16" height="16" aria-hidden="true"></canvas>
                 <span class="name">Chicago Bikesharing Stats</span>
                 <span class="what">A month of Divvy trips, broken down by neighborhood, station and hour.</span>
               </a>
             </li>
             <li>
-              <a data-app="wordhunt" data-kind="Web tool" href="projects/wordhunt/">
+              <a target="_blank" rel="noopener" data-app="wordhunt" data-kind="Web tool" href="projects/wordhunt/">
                 <canvas width="16" height="16" aria-hidden="true"></canvas>
                 <span class="name">Word Hunt Solver</span>
                 <span class="what">Finds every word on the board and the path to trace for each.</span>
               </a>
             </li>
             <li>
-              <a data-app="anagrams" data-kind="Web tool" href="projects/anagrams/">
+              <a target="_blank" rel="noopener" data-app="anagrams" data-kind="Web tool" href="projects/anagrams/">
                 <canvas width="16" height="16" aria-hidden="true"></canvas>
                 <span class="name">Anagrams Solver</span>
                 <span class="what">Finds every word hiding in a handful of letters.</span>
               </a>
             </li>
             <li>
-              <a data-app="battle" data-kind="Stardew Valley mod" href="projects/battleroyalley/">
+              <a target="_blank" rel="noopener" data-app="battle" data-kind="Stardew Valley mod" href="projects/battleroyalley/">
                 <canvas width="16" height="16" aria-hidden="true"></canvas>
                 <span class="name">Battle Royalley: Year 2</span>
                 <span class="what">A battle royale in Stardew Valley, updated with Ginger Island, a new lobby and a leaderboard.</span>
               </a>
             </li>
             <li>
-              <a data-app="sim" data-kind="Simulation" href="projects/sim/">
+              <a target="_blank" rel="noopener" data-app="sim" data-kind="Simulation" href="projects/sim/">
                 <canvas width="16" height="16" aria-hidden="true"></canvas>
                 <span class="name">Coyote/Mouse Simulation</span>
                 <span class="what">Coyotes eat mice. Mice make more mice. Set the rules and see who lasts.</span>
               </a>
             </li>
             <li>
-              <a data-app="roguelike" data-kind="Stardew Valley mod" href="https://www.nexusmods.com/stardewvalley/mods/13614">
+              <a target="_blank" rel="noopener" data-app="roguelike" data-kind="Stardew Valley mod" href="https://www.nexusmods.com/stardewvalley/mods/13614">
                 <canvas width="16" height="16" aria-hidden="true"></canvas>
                 <span class="name">Stardew Valley: Roguelike</span>
                 <span class="what">A mod that turns Stardew Valley into a roguelike.</span>
@@ -156,7 +156,11 @@
           </div>
           <div class="status" aria-hidden="true"><b></b><span></span></div>
         </div>
-        <div class="taskbar" aria-hidden="true"><span>Projects</span><time></time></div>
+        <div class="taskbar">
+          <span aria-hidden="true">Projects</span>
+          <button data-open="about">About me</button>
+          <time aria-hidden="true"></time>
+        </div>
       </section>
       <section id="stats">
         <h2>

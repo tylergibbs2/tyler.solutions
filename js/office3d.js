@@ -2928,31 +2928,56 @@ function destination(id) {
 }
 const travel = 990,
   actionStart = travel * 0.6;
-function framePath(id) {
-  const to = destination(id);
+// How far the exterior has panned up out of sight, for views looking down.
+let panned = 0;
+function framePath(id, from = home, to = destination(id)) {
   const anchor = surfaces[id].getWorldPosition(new T.Vector3());
   const offset = (pose) =>
     pose.position
       .clone()
       .sub(anchor)
       .applyQuaternion(pose.quaternion.clone().invert());
-  const start = offset(home),
+  const start = offset(from),
     end = offset(to);
   return {
     to,
     anchor,
+    from: { quaternion: from.quaternion.clone(), fov: from.fov },
+    panFrom: from === home ? 0 : panned,
+    panTo: id === "projects" ? 0 : 0.8,
     startDistance: start.length(),
     endDistance: end.length(),
     start: start.normalize(),
     end: end.normalize(),
   };
 }
+// On a narrow page the whole turning sheet shows before the camera moves in.
+function standBack(id, to, f, progress) {
+  if (id !== "about") return 1;
+  const fit = Math.max(1, to.pageWidth / (innerWidth * 0.91));
+  return fit ** (f * (1 - smooth(progress, 0.48, 1)));
+}
+// Point the way back at the desk, for a flight that began somewhere else.
+function headHome() {
+  const { id, path } = flight;
+  const progress = flight.progress ?? 0;
+  const to = { ...path.to, position: cam.position.clone(), quaternion: cam.quaternion.clone(), fov: cam.fov };
+  flight.path = framePath(id, home, to);
+  flight.path.endDistance /= standBack(id, to, 1, progress);
+  flight.path.panTo = panned;
+  flight.returnFrom = travel;
+  flight.time = travel + progress * actionDuration[id];
+  flight.apart = true;
+}
 function requestView(id) {
   if (id) {
     inkReady = false;
+    // Coming from another object, start from wherever the camera is.
+    const from = flight ? cam.clone() : home;
     flight = {
       id,
-      path: framePath(id),
+      path: framePath(id, from),
+      direct: from === home,
       time: 0,
       last: performance.now(),
       opening: true,
@@ -2961,11 +2986,15 @@ function requestView(id) {
     document.body.classList.add("inspecting");
     dialog.style.visibility = "hidden";
   } else if (flight) {
-    if (!flight.opening) return;
+    if (!flight.opening && !flight.next) return;
     // Reverse the prop first, then back the camera out from its current pose.
-    flight.returnFrom = Math.min(travel, flight.time);
-    if (flight.id !== "stats")
-      flight.time = flight.returnFrom + Math.max(0, flight.time - actionStart);
+    if (flight.next || !flight.direct) headHome();
+    else {
+      flight.returnFrom = Math.min(travel, flight.time);
+      if (flight.id !== "stats")
+        flight.time = flight.returnFrom + Math.max(0, flight.time - actionStart);
+    }
+    flight.next = null;
     flight.opening = false;
     flight.last = performance.now();
   } else return;
@@ -2974,6 +3003,21 @@ function requestView(id) {
   requestDraw();
 }
 document.addEventListener("inspect", (event) => requestView(event.detail));
+// Put this object away with the camera held still, then go on to the next.
+document.addEventListener("switchview", ({ detail: id }) => {
+  if (!flight) return;
+  if (!flight.next) {
+    flight.returnFrom = Math.min(travel, flight.time);
+    flight.time = flight.returnFrom + (flight.progress ?? 0) * actionDuration[flight.id];
+    flight.apart = true;
+    flight.opening = false;
+    flight.last = performance.now();
+  }
+  flight.next = id;
+  dialog.classList.add("moving");
+  dialog.inert = true;
+  requestDraw();
+});
 function fly(now) {
   if (!flight || (!dialog.inert && flight.progress === 1)) return;
   const { id, opening, total, path } = flight;
@@ -2983,10 +3027,11 @@ function fly(now) {
   flight.time = paused
     ? opening
       ? total
-      : 0
+      : flight.next ? flight.returnFrom : 0
     : opening
       ? Math.min(total, flight.time + dt)
-      : Math.max(0, flight.time - 1.28 * dt);
+      : Math.max(flight.next ? flight.returnFrom : 0,
+        flight.time - (flight.next ? 1.6 : 1.28) * dt);
   const t =
     Math.min(opening ? travel : flight.returnFrom, flight.time) / travel;
   const f = t * t * t * (10 + t * (6 * t - 15));
@@ -2995,15 +3040,11 @@ function fly(now) {
   const progress = Math.max(
     0,
     (flight.time -
-      (opening || id === "stats" ? actionStart : flight.returnFrom)) /
+      (opening || (id === "stats" && !flight.apart) ? actionStart : flight.returnFrom)) /
       actionDuration[id],
   );
-  if (id === "about") {
-    // Show the whole turning sheet before moving into the phone reading view.
-    const fit = Math.max(1, to.pageWidth / (innerWidth * 0.91));
-    distance *= fit ** (f * (1 - smooth(progress, 0.48, 1)));
-  }
-  cam.quaternion.slerpQuaternions(home.quaternion, to.quaternion, f);
+  distance *= standBack(id, to, f, progress);
+  cam.quaternion.slerpQuaternions(path.from.quaternion, to.quaternion, f);
   cam.position
     .lerpVectors(start, end, f)
     .setLength(distance)
@@ -3012,8 +3053,11 @@ function fly(now) {
 
   // Track the view down toward the desk rather than leaving sky at the
   // top of the frame while the windowsill moves up.
-  if (id === "stats" || id === "about") {
-    const shift = Math.min(0.8, f * 1.2);
+  {
+    const { panFrom, panTo } = path;
+    const shift = panned = panTo >= panFrom
+      ? Math.max(panFrom, Math.min(panTo, f * 1.2))
+      : Math.max(panTo, Math.min(panFrom, (1 - f) * 1.2));
     cityCam.setViewOffset(
       innerWidth,
       innerHeight,
@@ -3026,13 +3070,18 @@ function fly(now) {
       shift ? "translateY(" + -shift * 100 + "%)" : "";
   }
   const zoom = to.portraitCard ? smooth(t, 0.03, 1) : f;
-  cam.fov = T.MathUtils.lerp(home.fov, to.fov, zoom);
+  cam.fov = T.MathUtils.lerp(path.from.fov, to.fov, zoom);
   cam.updateProjectionMatrix();
   if (progress !== flight.progress) {
     actions[id](progress);
     flight.progress = progress;
   }
-  if (opening && flight.time === total) {
+  if (flight.next) {
+    if (flight.time > flight.returnFrom) return;
+    dialog.style.transform = dialog.style.clipPath = "";
+    fillView(flight.next);
+    inspect(flight.next);
+  } else if (opening && flight.time === total) {
     if (dialog.inert) {
       dialog.inert = false;
       dialog.classList.remove("moving");
@@ -3230,6 +3279,7 @@ function resize() {
   if (flight) {
     inkReady = false;
     flight.path = framePath(flight.id);
+    flight.direct = true;
     flight.progress = null;
   }
   requestDraw();
