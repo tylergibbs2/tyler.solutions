@@ -6,9 +6,9 @@ import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
 import {
-  buildCake, buildChocolates, buildFireworks, buildFlags, buildFlute, buildHat, buildLanterns, buildPie,
-  buildPumpkin, buildShip, buildSword, buildTangerines, buildTree, gather,
-} from "./holidays.js?v=6";
+  buildCake, buildChocolates, buildDuck, buildEyes, buildFireworks, buildFlags, buildFlute, buildHat,
+  buildLanterns, buildNote, buildPie, buildPumpkin, buildShip, buildSword, buildTangerines, buildTree, gather,
+} from "./holidays.js?v=7";
 import { buildCat } from "./cat.js?v=1";
 import { buildPigeon } from "./pigeon.js?v=3";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
@@ -2469,7 +2469,8 @@ const pigeon = buildPigeon({
 cues.pigeon = () => cat || pigeon.come();
 // Some days have their own lamp, or something else on the desk.
 const decorations = {};
-let holiday = "", stand = null, treat = null, fireworks = null, cat = null, lanterns = null, ship = null;
+let holiday = "", stand = null, treat = null, fireworks = null, cat = null, lanterns = null, ship = null,
+  prank = null;
 const treatButton = document.querySelector(".treat");
 treatButton.onclick = () => {
   treat.press();
@@ -2526,6 +2527,32 @@ function decorate() {
   if (treat?.press) treatButton.ariaLabel = treat.name;
   lanterns = festive === "lunar" ? decorations.lanterns ??= buildLanterns({ T, city }) : null;
   if (lanterns) lanterns.object.visible = true;
+  // On April Fools' Day everything has googly eyes, with a note to own up to it
+  // and a very large duck in the river.
+  decorations.prank?.eyes.show(false);
+  prank = null;
+  if (holiday === "fools") {
+    if (!decorations.prank) {
+      const object = buildNote({ T, texture });
+      object.position.set(1.02, 1.86, 0.785);
+      object.rotation.z = -0.09;
+      pc.add(object);
+      decorations.prank = {
+        object,
+        duck: decorations.duck = buildDuck({ T, city, clip: aboveDeck }),
+        eyes: buildEyes({ T, world, cam, spots: [
+          [pc, -0.12, 2.2, 0.73, 0.3, 0.26],
+          [mug, -0.05, 0.36, 0.275, 0.105, 0.09, 0, -0.18],
+          [shade, 0, -0.05, 0.385, 0.17, 0.14, 0.05],
+          [room, -3.76, 1.36, 0.89, 0.14, 0.12, 0.17, 0.48],
+          [room, 3.5, 1.7, 2.06, 0.2, 0.17],
+        ] }),
+      };
+    }
+    prank = decorations.prank;
+    prank.object.visible = prank.duck.object.visible = true;
+    prank.eyes.show(true);
+  }
   // On Friday the 13th a black cat has the window, and the pigeon stays away.
   cat = null;
   if (holiday === "friday13") {
@@ -3642,6 +3669,11 @@ function frame(now) {
   pigeon.update(paused ? 0 : dt);
   treat?.update?.(elapsed, paused);
   cat?.update(dt, paused);
+  if (prank) {
+    prank.eyes.update(dt, paused);
+    // The desktop opens over the corner that the note is on.
+    prank.object.visible = !(flight?.id === "projects" && flight.progress > 0.6);
+  }
   const lift = paused
     ? 0
     : Math.sin(Math.PI * Math.min(1, (elapsed - bounce) / 0.52));
@@ -3649,9 +3681,7 @@ function frame(now) {
   mug.position.y = 1 + lift * 0.09;
   mug.rotation.z = 0.07 * lift;
   for (let i = 0; i < steam.length; i++) {
-    let p = (elapsed * 0.48 + i / 6) % 1;
-    // Upside down for April Fools' Day.
-    if (holiday === "fools") p = 1 - p;
+    const p = (elapsed * 0.48 + i / 6) % 1;
     steam[i].position.set(0.095 * Math.sin(8 * p + i), 0.62 + p * 0.62, 0);
     steam[i].material.opacity = 0.19 * Math.sin(p * Math.PI);
   }
@@ -3697,6 +3727,9 @@ function frame(now) {
   renderer.clear();
   if (exterior) {
     nightlife.update(dt, paused, weather.exterior, coveredSides);
+    // Down the open water between the monitor and the lamp.
+    prank?.duck.update(paused ? 0 : dt, elapsed,
+      (z) => (home.aspect < 0.65 ? 2.5 + 0.02 * z : home.aspect < 1.05 ? 1.5 + 0.05 * z : 0.55 + 0.1 * z), active.has("river"));
     lanterns?.update(elapsed, weather.exterior.night, wind);
     // What half the window measures out where the airplanes fly.
     const half = 0.425 * innerWidth / innerHeight * (27 + 78 * city.scale.x) / city.scale.x;

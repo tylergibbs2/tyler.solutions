@@ -784,3 +784,182 @@ export function buildTangerines({ T }) {
   o.add(pile);
   return { object: o, wide: 0.95 };
 }
+
+// ---------- April Fools' Day
+// Googly eyes for anything on the desk. Each spot gives what they are stuck to,
+// the middle of the pair, how far apart they are, their size and their turn.
+// The whites share one draw and the pupils another.
+export function buildEyes({ T, world, cam, spots }) {
+  const eyes = spots.flatMap(([host, x, y, z, apart, r, rx = 0, ry = 0]) => {
+    const pair = new T.Group();
+    pair.position.set(x, y, z);
+    pair.rotation.set(rx, ry, 0, "YXZ");
+    host.add(pair);
+    return [-1, 1].map((side) => {
+      const at = new T.Object3D();
+      at.position.x = side * apart;
+      at.scale.setScalar(r);
+      pair.add(at);
+      return { at, x: 0, y: -0.4, vx: 0, vy: 0, seen: new T.Vector3(), before: null };
+    });
+  });
+  const flat = [Math.PI / 2, 0, 0];
+  const cup = gather(T, painted(T)), dot = gather(T, painted(T));
+  cup.add(new T.CylinderGeometry(1.07, 1.07, 0.16, 16), 0x05040a, 0, 0, 0.02, flat);
+  cup.add(new T.CylinderGeometry(0.93, 1, 0.24, 16), 0xf7f5f0, 0, 0, 0.1, flat);
+  dot.add(new T.CylinderGeometry(0.5, 0.54, 0.07, 12), 0x17151e, 0, 0, 0, flat);
+  dot.add(new T.CylinderGeometry(0.13, 0.13, 0.02, 8), 0xffffff, -0.17, 0.2, 0.04, flat);
+  const [whites, pupils] = [cup, dot].map((parts, i) => {
+    const { geometry, material } = parts.mesh();
+    // Bright enough to find in the dark.
+    material.emissive.set(i ? 0x08080c : 0x85838a);
+    const o = new T.InstancedMesh(geometry, material, eyes.length);
+    o.frustumCulled = false;
+    world.add(o);
+    return o;
+  });
+  const pointer = { x: 0, y: 0, last: -99 };
+  let clock = 0, jolt = 3;
+  for (const event of ["pointermove", "pointerdown"])
+    document.addEventListener(event, ({ clientX, clientY }) =>
+      Object.assign(pointer, { x: clientX, y: clientY, last: clock }), { passive: true });
+  const m = new T.Matrix4(), slide = new T.Matrix4(), here = new T.Vector3();
+  const reach = 0.4;
+  return {
+    show(on) {
+      whites.visible = pupils.visible = on;
+    },
+    update(dt, still) {
+      if (!whites.visible) return;
+      clock += still ? 0 : dt;
+      const watching = clock - pointer.last < 5;
+      // Left alone they hang down, and now and then something shakes them.
+      const shaken = !still && !watching && clock > jolt;
+      if (shaken) jolt = clock + 3 + 5 * Math.random();
+      eyes.forEach((eye, i) => {
+        const { at, seen } = eye;
+        at.updateWorldMatrix(true, false);
+        here.setFromMatrixPosition(at.matrixWorld);
+        seen.copy(here).project(cam);
+        let aimX = 0, aimY = -reach;
+        if (watching) {
+          const dx = pointer.x - (seen.x + 1) * innerWidth / 2, dy = (1 - seen.y) * innerHeight / 2 - pointer.y;
+          const far = Math.hypot(dx, dy) || 1, pull = reach * Math.min(1, far / 45);
+          aimX = dx / far * pull;
+          aimY = dy / far * pull;
+        }
+        if (still) Object.assign(eye, { x: aimX, y: aimY });
+        else {
+          if (shaken) {
+            eye.vx += 9 * (Math.random() - 0.5);
+            eye.vy += 5 * Math.random();
+          }
+          // They lag behind whatever they are stuck to.
+          if (eye.before) {
+            const r = at.matrixWorld.getMaxScaleOnAxis();
+            eye.vx -= T.MathUtils.clamp((here.x - eye.before.x) / r, -0.3, 0.3) * 9;
+            eye.vy -= T.MathUtils.clamp((here.y - eye.before.y) / r, -0.3, 0.3) * 9;
+          }
+          const step = Math.min(dt, 0.04);
+          eye.vx += ((aimX - eye.x) * 130 - eye.vx * 7.5) * step;
+          eye.vy += ((aimY - eye.y) * 130 - eye.vy * 7.5) * step;
+          eye.x += eye.vx * step;
+          eye.y += eye.vy * step;
+          const out = Math.hypot(eye.x, eye.y);
+          if (out > reach) {
+            // Off the rim with a bounce.
+            const nx = eye.x / out, ny = eye.y / out, hit = eye.vx * nx + eye.vy * ny;
+            eye.x = nx * reach;
+            eye.y = ny * reach;
+            if (hit > 0) {
+              eye.vx -= 1.45 * hit * nx;
+              eye.vy -= 1.45 * hit * ny;
+            }
+          }
+        }
+        (eye.before ??= new T.Vector3()).copy(here);
+        whites.setMatrixAt(i, at.matrixWorld);
+        pupils.setMatrixAt(i, m.multiplyMatrices(at.matrixWorld, slide.makeTranslation(eye.x, eye.y, 0.25)));
+      });
+      whites.instanceMatrix.needsUpdate = pupils.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// A sticky note for the corner of the monitor, so that nobody has to wonder.
+export function buildNote({ T, texture }) {
+  const paper = texture(256, 256, () => {}, true);
+  function write() {
+    const c = paper.map.image.getContext("2d");
+    c.fillStyle = "#f8dc5c";
+    c.fillRect(0, 0, 256, 256);
+    c.fillStyle = "#e9c84a";
+    c.fillRect(0, 0, 256, 34);
+    c.save();
+    c.translate(128, 142);
+    c.rotate(-0.07);
+    c.fillStyle = "#26304f";
+    c.textAlign = "center";
+    c.font = "600 100px Notebook, Caveat, cursive";
+    c.fillText("April", 0, -6);
+    c.fillText("Fools!", 0, 76);
+    c.restore();
+    paper.map.needsUpdate = true;
+  }
+  write();
+  // The handwriting may still be on its way.
+  document.fonts.ready.then(write);
+  document.fonts.addEventListener("loadingdone", write);
+  paper.side = T.DoubleSide;
+  paper.emissiveMap = paper.map;
+  paper.emissive.set(0x909090);
+  const size = 0.6, sheet = new T.PlaneGeometry(size, size, 1, 4), p = sheet.attributes.position;
+  // Stuck along the top, and lifting toward the bottom.
+  for (let i = 0; i < p.count; i++) p.setZ(i, 0.1 * (0.5 - p.getY(i) / size) ** 2);
+  sheet.computeVertexNormals();
+  const o = new T.Mesh(sheet, paper);
+  o.castShadow = true;
+  return o;
+}
+
+// A rubber duck, about as tall as the bridge has room for.
+export function buildDuck({ T, city, clip }) {
+  const parts = gather(T, painted(T));
+  const yellow = 0xf7c92e, light = 0xffdc55, orange = 0xef7f22;
+  const ball = new T.IcosahedronGeometry(1, 1);
+  parts.add(ball, yellow, 0, 0.42, 0, [0, 0.3, 0], [1.12, 0.62, 0.86]);
+  parts.add(new T.ConeGeometry(0.42, 0.75, 6), yellow, -1.02, 0.78, 0, [0, 0, 0.75], [1, 1, 0.8]);
+  for (const side of [-1, 1])
+    parts.add(new T.IcosahedronGeometry(0.5, 0), light, -0.15, 0.56, side * 0.7, [0.2 * side, 0.3, 0.2], [1.15, 0.62, 0.42]);
+  parts.add(ball, light, 0.52, 1.36, 0, [0, 0.5, 0], [0.6, 0.56, 0.56]);
+  parts.add(new T.ConeGeometry(0.25, 0.42, 6), orange, 1.17, 1.29, 0, [0, 0, -Math.PI / 2 + 0.1], [0.5, 1, 1.05]);
+  parts.add(new T.ConeGeometry(0.2, 0.3, 6), 0xd96a18, 1.1, 1.2, 0, [0, 0, -Math.PI / 2 - 0.15], [0.35, 1, 0.95]);
+  for (const side of [-1, 1]) {
+    parts.add(new T.IcosahedronGeometry(0.1, 0), 0x1b1922, 0.87, 1.5, side * 0.37);
+    parts.add(new T.IcosahedronGeometry(0.035, 0), 0xffffff, 0.93, 1.55, side * 0.42);
+  }
+  const duck = parts.mesh();
+  duck.material.clippingPlanes = [clip];
+  const ring = new T.Mesh(new T.RingGeometry(1.02, 1.2, 14),
+    new T.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.4, depthWrite: false, clippingPlanes: [clip] }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.045;
+  const o = new T.Group();
+  o.add(duck, ring);
+  o.scale.setScalar(0.94);
+  city.add(o);
+  // It is just coming out from the bridge when the page opens.
+  let z = -1.2, aside = 0;
+  return {
+    object: o,
+    update(dt, time, lane, busy) {
+      z += dt * 0.42;
+      if (z > 21) z = -15;
+      // Make way for the water taxi.
+      aside += ((busy ? 1 : 0) - aside) * (1 - Math.exp(-dt * 1.1));
+      o.position.set(lane(z) - 2.7 * aside, -1.2 + 0.05 * Math.sin(time * 1.5), z);
+      o.rotation.set(0.035 * Math.sin(time * 1.2 + 1), -0.75 + 0.55 * Math.sin(time * 0.17), 0.045 * Math.sin(time * 1.5 + 0.6));
+      ring.scale.setScalar(1 + 0.04 * Math.sin(time * 1.5 + 2));
+    },
+  };
+}
