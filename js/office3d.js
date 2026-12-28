@@ -1,4 +1,4 @@
-import { buildRiver } from "./river.js?v=13";
+import { buildRiver } from "./river.js?v=14";
 import { buildClassics } from "./skyline.js?v=1";
 import { buildLights } from "./lights.js?v=1";
 import { buildNightlife, chance } from "./nightlife.js?v=1";
@@ -21,7 +21,7 @@ const group = (parent = world, x = 0, y = 0, z = 0) => {
   g.position.set(x, y, z);
   return g;
 };
-// Ways to bring on the rare events right away, by name, for testing.
+// Ways to bring on the rare events right away, by name, for the control panel.
 const cues = {};
 const city = group(),
   room = group();
@@ -1339,8 +1339,21 @@ const wrap = texture(1024, 192, () => {}, true);
 wrap.emissiveMap = texture(1024, 192, () => {}).map;
 wrap.emissive.set(0xffffff);
 let queue = [], wrapped = -1, lastPass = null;
+// The next train can be sent early, wearing a livery picked in advance.
+let nextWrap = null, trainSoon = false, headStart = 0;
+cues.train = (name) => {
+  nextWrap = name || null;
+  trainSoon = true;
+};
 // Now and then one car runs with its cabin lights out.
 let darkCar = -1, darkNext = false, blinkAt = null;
+// How its lights stutter over the river, as seconds and brightness.
+const stutter = [[0.07, 0.5], [0.1, 0], [0.06, 0.8], [0.22, 0], [0.5, 1], [0.06, 0.25], [0.12, 0.9], [0.05, 0]];
+const stutterTime = stutter.reduce((sum, [time]) => sum + time, 0);
+function stutterAt(age) {
+  for (const [time, bright] of stutter) if ((age -= time) < 0) return bright;
+  return 0;
+}
 cues.darkCar = () => (darkNext = true);
 function darkenCar(direction) {
   const before = darkCar;
@@ -1352,8 +1365,8 @@ function darkenCar(direction) {
       ? 0 : others[Math.floor(chance() * others.length)];
   }
   darkNext = false;
-  // Once in a while the lights catch for a moment, partway across.
-  blinkAt = darkCar >= 0 && chance() < 0.25 ? 0.35 + 0.3 * chance() : null;
+  // Its lights try to catch once on the bridge. This is where, across it.
+  blinkAt = darkCar >= 0 ? -6 + 3 * chance() : null;
   lightCars();
   if (darkCar >= 0 || before >= 0)
     trainReflection.userData.paint(darkCar < 0 ? -1 : direction === 1 ? 5 - darkCar : darkCar);
@@ -1376,7 +1389,11 @@ function dressTrain(pass, direction) {
     // The first of a round is taken from the end, and is never the last one seen.
     if (queue[queue.length - 1] === shown) queue.unshift(queue.pop());
   }
-  wrap.name = queue.pop();
+  if (nextWrap) {
+    wrap.name = nextWrap;
+    queue = queue.filter((name) => name !== nextWrap);
+    nextWrap = null;
+  } else wrap.name = queue.pop();
   // Any car but the one that carried it last time.
   wrapped = (wrapped + 1 + Math.floor(Math.random() * (trainSides.length - 1))) % trainSides.length;
   const { season } = weather.exterior;
@@ -2287,7 +2304,7 @@ const facets = {
 };
 const between = (low, high) => low + Math.random() * (high - low);
 let lastGlint = "";
-function glint() {
+function sparkle() {
   const waiting = [...document.querySelectorAll(".sparkle")];
   // Take turns in no fixed order, one object at a time.
   const ready = waiting.filter(({ dataset: { prop } }) =>
@@ -2313,6 +2330,10 @@ function glint() {
     setTimeout(() => button.classList.remove("glint"), time * 1000 + 250);
     lastGlint = prop;
   }
+}
+cues.sparkle = sparkle;
+function glint() {
+  sparkle();
   setTimeout(glint, between(1700, 4200));
 }
 document.addEventListener("sceneready", () => setTimeout(glint, 1200));
@@ -3456,8 +3477,14 @@ function frame(now) {
     steam[i].material.opacity = 0.19 * Math.sin(p * Math.PI);
   }
   // A train every 20 seconds, taking 12 to cross, in alternating directions.
-  const pass = Math.floor((elapsed + 2) / 20),
-    progress = ((elapsed + 2) % 20) / 12;
+  let timetable = elapsed + 2 + headStart;
+  if (trainSoon && timetable % 20 >= 12) {
+    headStart += 20 - (timetable % 20);
+    timetable = elapsed + 2 + headStart;
+    trainSoon = false;
+  }
+  const pass = Math.floor(timetable / 20),
+    progress = (timetable % 20) / 12;
   const direction = pass % 2 ? -1 : 1;
   const run = Math.max(31, 14 * home.aspect + 4);
   train.position.x = (progress * (2 * run + carPitch * 6 * trainScale) - run) * direction;
@@ -3466,10 +3493,11 @@ function frame(now) {
     dressTrain(pass, direction);
   }
   train.visible = progress < 1;
-  if (blinkAt !== null && progress > blinkAt) {
-    const lit = progress < blinkAt + 0.012;
-    lightCars(lit ? 0.6 : 0);
-    if (!lit) blinkAt = null;
+  if (blinkAt !== null) {
+    const across = train.position.x * direction - darkCar * carPitch * trainScale;
+    const age = (across - blinkAt) * 12 / (2 * run + carPitch * 6 * trainScale);
+    if (age > 0) lightCars(stutterAt(age));
+    if (age > stutterTime) blinkAt = null;
   }
   reflectTrain(direction);
   if (volume && audio.state === "running")
@@ -3505,6 +3533,45 @@ function frame(now) {
   }
   const lifting = flight?.id === "about" && noteOpen > 0 && layNotes(paused);
   if (!resting || lifting) requestDraw();
+}
+
+// The Konami code opens a panel that can bring on anything in the scene. On a
+// touch screen, swipe the eight directions. It loads the first time it is used.
+{
+  const code = "up up down down left right left right".split(" ");
+  const keys = [...code.map((way) => "arrow" + way), "b", "a"];
+  let typed = 0, swiped = 0, from = null;
+  const open = () => import("./panel.js?v=1").then(({ toggle }) => toggle(cues, liveries));
+  document.addEventListener("keydown", ({ key, repeat }) => {
+    if (repeat || !key) return;
+    const pressed = key.toLowerCase();
+    // A third press of up still counts as the second.
+    if (pressed === keys[typed]) typed++;
+    else if (!(typed === 2 && pressed === keys[0])) typed = pressed === keys[0] ? 1 : 0;
+    if (typed < keys.length) return;
+    typed = 0;
+    if (!dialog.open) open();
+  });
+  const main = document.querySelector("main");
+  main.addEventListener("touchstart", ({ touches }) => {
+    from = touches.length === 1 ? touches[0] : null;
+  }, { passive: true });
+  // Partway into the code, keep a swipe down from reloading the page.
+  main.addEventListener("touchmove", (event) => {
+    if (swiped > 1 && event.cancelable) event.preventDefault();
+  }, { passive: false });
+  main.addEventListener("touchend", ({ changedTouches: [to] }) => {
+    if (!from) return;
+    const x = to.clientX - from.clientX, y = to.clientY - from.clientY;
+    from = null;
+    if (Math.max(Math.abs(x), Math.abs(y)) < 30) return;
+    const way = Math.abs(x) > Math.abs(y) ? (x > 0 ? "right" : "left") : y > 0 ? "down" : "up";
+    if (way === code[swiped]) swiped++;
+    else if (!(swiped === 2 && way === "up")) swiped = way === "up" ? 1 : 0;
+    if (swiped < code.length) return;
+    swiped = 0;
+    open();
+  });
 }
 
 const towerEntries = Object.entries(towers);

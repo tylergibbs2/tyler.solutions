@@ -4,6 +4,10 @@ const weather = (() => {
   const surface = document.querySelector("#sky");
   const sky = surface.getContext("2d");
   let season, night, mode, day, hour, skyX, moonlight;
+  // What the control panel (js/panel.js) has asked for. The clock keeps running
+  // from the time it was set to, and null leaves the rest to the calendar.
+  const calendar = { shift: 0, season: null, mode: null, phase: null };
+  let asked = { ...calendar };
   const clamp = (n) => Math.max(0, Math.min(1, n));
   let darkness = 0;
   // Fraction of the lunar cycle since a known new moon: 0 is new, 0.5 full.
@@ -12,8 +16,9 @@ const weather = (() => {
   const daylightFor = (month) =>
     6 + 1.45 * Math.cos(((month - 5) * Math.PI) / 6);
   function update() {
-    const now = new Date(),
-      month = now.getMonth();
+    const now = new Date(Date.now() + asked.shift);
+    // A season that was asked for has the light of its middle month.
+    const month = asked.season === null ? now.getMonth() : asked.season * 3;
     hour = now.getHours() + now.getMinutes() / 60;
     season = Math.floor(((month + 1) % 12) / 3);
     const daylight = daylightFor(month);
@@ -23,6 +28,9 @@ const weather = (() => {
     mode = ["Snow", "Rain", "Clear", "Autumn leaves"][season];
     if (season === 2 && (now.getDate() + Math.floor(hour / 4)) % 5 === 0)
       mode = "Rain";
+    // Four spring days in ten are wet, never more than two in a row.
+    if (season === 1 && (now.getDate() * 7 + month * 3) % 10 >= 4) mode = "Clear";
+    mode = asked.mode ?? mode;
     darkness = night;
     const w = innerWidth,
       h = innerHeight,
@@ -69,7 +77,7 @@ const weather = (() => {
       y = h * (night > 0.5 ? 0.177 : 0.228 - 0.12 * clamp(sun / daylight)),
       r = Math.min(w, h) * 0.044;
     skyX = x / w;
-    const phase = lunarPhase(now);
+    const phase = asked.phase ?? lunarPhase(now);
     moonlight = (1 - Math.cos(2 * Math.PI * phase)) / 2;
     sky.save();
     if (night > 0.5) sky.globalAlpha = 0.2 + 0.8 * moonlight;
@@ -293,6 +301,17 @@ const weather = (() => {
   return {
     draw,
     update,
+    // Ask for a season, a sky, a time or a moon. With nothing, go back to today.
+    ask(changes) {
+      asked = { ...(changes ? asked : calendar), ...changes };
+      update();
+    },
+    get now() {
+      return new Date(Date.now() + asked.shift);
+    },
+    get sky() {
+      return { mode, season, hour, phase: asked.phase ?? lunarPhase(this.now) };
+    },
     lighting,
     get falling() {
       return mode !== "Clear" || darkness > 0.01;

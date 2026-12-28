@@ -25,17 +25,18 @@ export function buildNightlife({ T, city, lights, cues }) {
 
   // ---------- The clock
   // Follows the visitor's to the second between the weather's updates.
-  let hour = 0, weekday = false;
+  let hour = 0, weekday = false, rush = null;
   function sync() {
-    const now = new Date();
+    const { now } = weather;
     const exact = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    // The clock was changed, which calls off the quick evening.
+    if (Math.abs(exact - hour) > 0.02) rush = null;
     if (Math.abs(exact - hour) > 2 / 3600) hour = exact;
     weekday = now.getDay() % 6 !== 0;
   }
   document.addEventListener("scenechange", sync);
   sync();
   // Run the evening in under a minute, slowing down for the last floor.
-  let rush = null;
   cues.closing = () => (rush = 0);
   const rushed = (t) => t < 40 ? 18.9 + t * 0.176 : 25.94 + (t - 40) * 0.006;
 

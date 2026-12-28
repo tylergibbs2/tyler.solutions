@@ -1,0 +1,222 @@
+/* A window from the computer on the desk, laid over the scene. */
+.panel {
+  --chrome: #d8ccb2;
+  --light: #f6efdd;
+  --shade: #8f8168;
+  --ink: #2b2a33;
+  --title: #274a78;
+  position: fixed;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-width: min(270px, 100vw);
+  min-height: 120px;
+  max-width: 100vw;
+  max-height: 100dvh;
+  padding: 4px;
+  overflow: hidden;
+  resize: both;
+  container-type: inline-size;
+  background: var(--chrome);
+  color: var(--ink);
+  box-shadow:
+    inset 2px 2px var(--light),
+    inset -2px -2px var(--shade),
+    6px 8px #0a142466;
+  font: 600 13px/1.3 monospace;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.panel:focus {
+  outline: none;
+}
+.panel.rolled {
+  height: auto !important;
+  min-height: 0;
+  resize: none;
+}
+.panel.rolled .body {
+  display: none;
+}
+.inspecting .panel {
+  visibility: hidden;
+}
+.panel header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 3px 3px 10px;
+  background: var(--title);
+  color: #fff6e0;
+  cursor: grab;
+  touch-action: none;
+}
+.panel header:active {
+  cursor: grabbing;
+}
+.panel h2 {
+  margin: 0;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.panel .said {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  color: #b9cde6;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel :is(button, select) {
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--chrome);
+  color: var(--ink);
+  box-shadow:
+    inset 2px 2px var(--light),
+    inset -2px -2px var(--shade);
+  font: inherit;
+}
+.panel :is(button, select):hover {
+  background: #e8dec8;
+}
+.panel button:active,
+.panel button[aria-pressed="true"] {
+  background: #f3e3b4;
+  box-shadow:
+    inset 2px 2px var(--shade),
+    inset -2px -2px var(--light);
+}
+.panel :focus-visible {
+  outline: 2px dotted var(--ink);
+  outline-offset: -5px;
+}
+.panel :is(.roll, .shut) {
+  position: relative;
+  width: 28px;
+}
+.panel .shut {
+  background: #c65a3c;
+  box-shadow:
+    inset 2px 2px #eb9a7c,
+    inset -2px -2px #82321f;
+}
+.panel .shut:hover {
+  background: #d86c4a;
+}
+.panel .roll:before,
+.panel .shut:before,
+.panel .shut:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 2px;
+  background: currentColor;
+  translate: -50% -50%;
+}
+.panel .shut {
+  color: #fff6e0;
+}
+.panel .shut:before {
+  rotate: 45deg;
+}
+.panel .shut:after {
+  rotate: -45deg;
+}
+.panel.rolled .roll:before {
+  height: 9px;
+  border: 2px solid;
+  box-sizing: border-box;
+  background: none;
+}
+.panel .body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.25fr 1.25fr 0.8fr 1.25fr;
+  align-content: start;
+  gap: 4px 12px;
+  padding: 5px 8px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.panel fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.panel legend {
+  padding: 0 0 3px;
+  color: #6b4a2a;
+}
+.panel .keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 3px;
+}
+.panel label + .keys,
+.panel .keys + .keys {
+  grid-template-columns: repeat(4, 1fr);
+}
+.panel :is(label + .keys, .keys + .keys) button {
+  padding: 2px;
+}
+.panel label {
+  display: grid;
+  grid-template-columns: 11.5em 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.panel label span {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+}
+.panel label b {
+  color: var(--title);
+}
+.panel input {
+  width: 100%;
+  margin: 0;
+  min-height: 20px;
+  accent-color: var(--title);
+}
+@container (max-width: 900px) {
+  .panel .body {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 10px;
+  }
+}
+@container (max-width: 520px) {
+  .panel .body {
+    grid-template-columns: 1fr;
+  }
+  .panel h2 + .said {
+    font-size: 12px;
+  }
+}
+@media (pointer: coarse) {
+  .panel :is(button, select) {
+    min-height: 40px;
+  }
+  .panel :is(.roll, .shut) {
+    width: 40px;
+  }
+  .panel input {
+    min-height: 32px;
+  }
+}

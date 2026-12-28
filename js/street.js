@@ -62,6 +62,48 @@ const mix = [
 export function traffic(T, city) {
   const { boxes, begin, put, end } = crowd(T, city, 420);
   boxes.position.y = 1.73;
+  // What the headlights throw ahead at night: a beam in the air, seen from the
+  // side, a pool on the road and the glare of the lamp, all in one draw.
+  const beam = new T.BufferGeometry();
+  {
+    const near = 0.2, mid = 0.075;
+    const strip = [
+      // Distance ahead, bottom, top, brightness.
+      [0, -0.01, 0.07, near], [0.6, -0.12, 0.1, mid], [1.5, -0.25, 0.14, 0],
+    ];
+    const pool = [[0.15, 0.06, 0], [0.55, 0.2, 0.22], [2, 0.32, 0]];
+    const corners = [], tones = [];
+    const quads = (rows, corner) => {
+      for (let i = 1; i < rows.length; i++)
+        for (const [row, side] of [[i - 1, 0], [i, 0], [i, 1], [i - 1, 0], [i, 1], [i - 1, 1]]) {
+          corners.push(...corner(rows[row], side));
+          const tone = rows[row][rows[row].length - 1];
+          tones.push(tone, tone * 0.72, tone * 0.34);
+        }
+    };
+    quads(strip, ([x, low, high], side) => [x, side ? high : low, 0.2]);
+    quads(pool, ([x, wide], side) => [x, -0.235, side ? wide : -wide]);
+    // The glare: a small bright facet that fades out around its rim.
+    for (let i = 0; i < 6; i++) {
+      corners.push(0.03, 0.05, 0.27);
+      tones.push(1, 0.86, 0.56);
+      for (const a of [i, i + 1]) {
+        corners.push(0.03 + 0.2 * Math.cos(a * Math.PI / 3), 0.05 + 0.15 * Math.sin(a * Math.PI / 3), 0.27);
+        tones.push(0, 0, 0);
+      }
+    }
+    beam.setAttribute("position", new T.Float32BufferAttribute(corners, 3));
+    beam.setAttribute("color", new T.Float32BufferAttribute(tones, 3));
+  }
+  const beams = new T.InstancedMesh(beam, new T.MeshBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, fog: false,
+    side: T.DoubleSide, blending: T.AdditiveBlending,
+  }), 60);
+  beams.frustumCulled = beams.visible = false;
+  beams.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  beams.position.y = boxes.position.y;
+  city.add(beams);
+  const throwing = new T.Matrix4();
   let serial = 0;
   const recent = [];
   function car(at, speed) {
@@ -107,7 +149,7 @@ export function traffic(T, city) {
     const last = cars[cars.length - 1];
     if (!last || last.at - last.half > last.gap - 42) cars.push(car(-43.5, last?.speed));
   }
-  function draw(c, dir, glow, snowing) {
+  function draw(c, dir, glow, snowing, dark) {
     const x = c.at * dir, z = dir * 0.45;
     if (Math.abs(x) > 40) return;
     const lit = 1.08 + 0.75 * glow;
@@ -190,21 +232,30 @@ export function traffic(T, city) {
     for (const dx of [-wheels, wheels])
       for (const turn of [0, Math.PI / 4])
         part(tire, dx, 0.115, 0.17, 0.17, 0.1, 0.265, lit, turn);
-    part(0xffecb0, half - 0.02, nose, 0.05, 0.07, 0.1, 0.2, lamp);
+    part(0xffecb0, half - 0.02, nose + 0.05 * dark, 0.05 + 0.03 * dark, 0.07 + 0.03 * dark, 0.1 + 0.02 * dark, 0.2,
+      lamp + 1.5 * dark);
+    if (dark && beams.count < 60)
+      beams.setMatrixAt(beams.count++, throwing.makeScale(dir, 1, 1).setPosition(x + half * dir, nose, z));
     part(c.braking > 0 ? 0xff3b28 : 0x9e2a24, 0.02 - half, nose, 0.05, 0.07, 0.1, 0.2,
       c.braking > 0 ? 1.5 + 2.5 * glow : 1 + 1.4 * glow);
     if (snowing && c.snowy) part(0xf1f5ff, -0.1, top + 0.02, half * 1.05, 0.045, 0.46);
   }
   let before = null;
-  return (time, glow, { season }) => {
+  return (time, glow, { season, raining }) => {
     const dt = before === null ? 0 : Math.max(0, Math.min(0.1, time - before));
     before = time;
     begin();
+    // Headlights come on at dusk, or in the rain.
+    const dark = Math.max(raining ? 0.35 : 0, Math.min(1, Math.max(0, (glow - 0.3) / 0.4)));
+    beams.count = 0;
     for (const lane of lanes) {
       if (dt) drive(lane, dt, time);
-      for (const c of lane.cars) draw(c, lane.dir, glow, season === 0);
+      for (const c of lane.cars) draw(c, lane.dir, glow, season === 0, dark);
     }
     end();
+    beams.visible = beams.count > 0;
+    beams.material.opacity = dark;
+    beams.instanceMatrix.needsUpdate = true;
   };
 }
 

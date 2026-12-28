@@ -14,7 +14,8 @@ and navigation remain available if the renderer cannot start.
 - `js/wind.js` times the gusts. Trees, weather and people all read the same front as it crosses the city.
 - `js/lights.js` gives every office window the hours it is lit. A shader compares them with the clock, so the window atlas is never uploaded again. `js/nightlife.js` runs the airplanes and the window washers.
 - `js/pigeon.js` is the bird on the ledge and what startles it: a pointer coming close, or a tap nearby on a touch screen.
-- `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain, summer clear skies with occasional rain, and autumn falling leaves.
+- `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain on four days in ten, summer clear skies with occasional rain, and autumn falling leaves.
+- `js/panel.js` is the control panel. Type the Konami code at the desk (up, up, down, down, left, right, left, right, B, A) or swipe the eight directions on a touch screen. It loads on first use with `css/panel.css`, sets the time, season, sky and moon through `weather.ask()`, and brings on events through `cues`. Give a new event a cue and a button there.
 - `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs, their addresses (`#projects`, `#about`, `#stats`) and CTA history.
 
 ## Seasons
@@ -45,10 +46,10 @@ The render loop sleeps in hidden tabs, when paused, and after a reading view set
 
 ## Checks
 
-`cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar` and `closing`.
+`cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar`, `train`, `sparkle` and `closing`. The control panel has a button for each.
 
 Open each object and return with the Desk button, Escape and the browser's Back button, then load each address directly. The monitor, notebook and card sparkle now and then on every visit, except while hovered. The moon follows the real lunar phase, so check a few dates at night.
 
 Check portrait and landscape after changing the camera. Click the monitor, book and pass, and try the keyboard navigation. Toggle the lamp and tap the mug. Click the Willis Tower and Hancock Center to illuminate their windows, and the river to call the taxi. The Willis Tower spells out a message from the bottom up, then pulses its beacons, for 14 seconds. The Hancock plays a different game of falling blocks each time (`js/tetris.js`), for about a minute. The taxi comes out from under the bridge, slows beneath it and speeds up once clear. Its path is worked out ahead in `trip`, and the foam stays where the boat left it. Repeated clicks during an effect are ignored. Pausing shows the effect in a static pose until motion resumes.
 
-To check the four sky states in each season, emulate local time on the first of January (8, 12, 17 and 23 hours), April (6, 12, 19 and 23), July (5, 12, 20 and 23) and October (7, 12, 18 and 23). Reload or call `weather.update()` after changing time. Check the accessible label on `#scene`.
+To check the four sky states in each season, emulate local time on the first of January (8, 12, 17 and 23 hours), April (6, 12, 19 and 23), July (5, 12, 20 and 23) and October (7, 12, 18 and 23). The control panel can do this too. Reload or call `weather.update()` after changing the time yourself. Check the accessible label on `#scene`.

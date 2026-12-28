@@ -498,8 +498,9 @@ export function buildPigeon({ T, renderer, world, room, cam, shadow, ledge, busy
       spot.tall = (top.y - foot) * innerHeight / 2;
       spot.top = (1 - top.y) * innerHeight / 2 + spot.tall / 2;
     },
-    // Bring it on now, for testing. With motion off it is simply there.
+    // Bring it on now, or send it off. With motion off it is simply there.
     come() {
+      if (state === "perch" && act !== "settle") leave(true);
       if (state !== "away") return;
       arrive();
       if (document.body.classList.contains("paused")) {

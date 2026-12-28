@@ -327,7 +327,7 @@ function tick(now) {
   // Twelve frames a second suits the pixels, and the processor.
   if (now - drawn < 80) return;
   drawn = now;
-  clock.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  clock.textContent = weather.now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (!paused()) draw((now - started) / 1000);
 }
 function wake() {
