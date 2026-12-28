@@ -910,33 +910,64 @@ dialog[data-view="stats"] {
   place-items: center;
   z-index: 10;
   background: radial-gradient(ellipse at center, #123748, #061521 75%);
-  font: 600 16px monospace;
   color: #fff4ce;
 }
-#boot span:before {
-  content: "> ";
+.opening {
+  width: min(360px, 82vw);
+}
+.opening svg {
+  display: block;
+  width: 100%;
+  margin-bottom: 20px;
+}
+.opening-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: clamp(16px, 4.8vw, 20px);
+  font-weight: 600;
+}
+.opening-title span {
+  color: #90fcdc;
+  font: bold 1em monospace;
+}
+#opening-progress {
+  display: block;
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  width: 100%;
+  height: 10px;
+  margin: 12px 0;
+  background: #365768;
   color: #90fcdc;
 }
-#boot span:after {
-  content: "";
-  display: inline-block;
-  width: 0.58em;
-  height: 1em;
+#opening-progress::-webkit-progress-bar {
+  background: transparent;
+}
+#opening-progress::-webkit-progress-value {
   background: #90fcdc;
-  margin-left: 0.45em;
-  vertical-align: -0.12em;
+  border-radius: 6px;
+}
+#opening-progress::-moz-progress-bar {
+  background: #90fcdc;
+  border-radius: 6px;
+}
+.opening [role="status"] {
+  color: #ccdee4;
+  font-size: 15px;
+}
+#boot.complete {
+  opacity: 0;
+  pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #boot span:after {
-    animation: blink 0.95s steps(1) infinite;
+  #boot.complete {
+    transition: opacity 140ms ease-in 40ms;
   }
 }
-@keyframes blink {
-  50% {
-    visibility: hidden;
-  }
-}
-body:has(#boot:not([hidden])) main {
+body:has(#boot:not([hidden], .complete)) main {
   visibility: hidden;
 }
 @container (max-height:440px) {

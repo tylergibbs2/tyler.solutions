@@ -18,7 +18,15 @@ import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { buildIce } from "./ice.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=4";
 import * as T from "./three/three.module.min.js";
-const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+let sceneBuilt = false;
+await officeLoading.stage(0);
+let renderer;
+try {
+  renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+} catch (error) {
+  officeLoading.dismiss();
+  throw error;
+}
 scene.append(renderer.domElement);
 const world = new T.Scene(),
   cam = new T.PerspectiveCamera(46, 1, 0.1, 120);
@@ -1266,6 +1274,7 @@ const wake = new T.InstancedMesh(cube, new T.MeshBasicMaterial({
 wake.frustumCulled = wake.visible = false;
 city.add(wake);
 const foam = new T.Object3D();
+await officeLoading.stage(1);
 const river = buildRiver({
   T,
   city,
@@ -1742,6 +1751,7 @@ function updateLighting() {
   lightCars();
 }
 
+await officeLoading.stage(2);
 // Keep the window in its own group so batching preserves its shadow casters.
 const windowFrame = group(room);
 for (let x of [-5.8, 5.8]) {
@@ -2243,6 +2253,7 @@ for (const side of [-1, 1]) {
   ribbon.computeVertexNormals();
   mesh(journal, ribbon, 0xa3222c, 0, 0, 0);
 }
+await officeLoading.stage(3);
 const paper = texture(
   1024,
   768,
@@ -3810,10 +3821,11 @@ function resize() {
   }
   requestDraw();
 }
+await officeLoading.stage(4);
 // Coalesce redraws, including font loads and notebook scrolling while idle.
 let pendingFrame = null;
 function requestDraw() {
-  if (!document.hidden && pendingFrame === null)
+  if (sceneBuilt && !document.hidden && pendingFrame === null)
     pendingFrame = requestAnimationFrame(frame);
 }
 document.addEventListener("visibilitychange", () => {
@@ -4018,7 +4030,7 @@ function frame(now) {
   renderer.render(world, cam);
   if (!document.body.classList.contains("ready")) {
     document.body.classList.add("ready");
-    document.querySelector("#boot")?.remove();
+    officeLoading.finish();
     document.dispatchEvent(new Event("sceneready"));
   }
   const lifting = flight?.id === "about" && noteOpen > 0 && layNotes(paused);
@@ -4197,3 +4209,8 @@ function updateTaxi(age) {
   }
   wake.instanceMatrix.needsUpdate = true;
 }
+
+// Asset callbacks can request frames while construction yields to the loader.
+await officeLoading.stage(5);
+sceneBuilt = true;
+requestDraw();

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tyler Gibbs</title>
     <link rel="modulepreload" href="js/three/three.module.min.js" />
-    <link rel="stylesheet" href="css/office.css?v=17" />
+    <link rel="stylesheet" href="css/office.css?v=18" />
     <script defer src="js/office.js?v=6"></script>
     <script defer src="js/wind.js?v=3"></script>
     <script defer src="js/almanac.js?v=2"></script>
@@ -13,15 +13,86 @@
     <script defer src="js/weather.js?v=16"></script>
     <script defer src="js/loop.js?v=4"></script>
     <script type="module" src="js/desktop.js?v=3"></script>
-    <script type="module" src="js/office3d.js?v=42"></script>
+    <script type="module" data-scene src="js/office3d.js?v=43"></script>
   </head>
   <body>
-    <div id="boot" role="status" hidden><span>Opening the office</span></div>
+    <div id="boot" hidden>
+      <div class="opening">
+        <svg viewBox="0 0 360 84" aria-hidden="true">
+          <defs>
+            <pattern id="office-windows" width="9" height="9" patternUnits="userSpaceOnUse">
+              <path fill="#ffda92" d="M1 2h3v4H1z" />
+            </pattern>
+          </defs>
+          <circle cx="274" cy="24" r="14" fill="#ffda92" />
+          <path fill="#285062" d="M0 84V72h22V59h16V42h19v18h23V39h13V23h11v18h20v14h13V32h21v27h13V43h19v17h23V29h15v-9h7v9h8v23h12V40h16v22h27V49h22v17h20v9h20v9Z"/>
+          <path stroke="#80b5bd" stroke-width="2" d="M66 25V4m13 21V4m208 38V16m13 26V16"/>
+          <path fill="#081d2d" d="M0 84V77h17V67h17V55h17v16h5V38h6V22h21v19h7v23h9V53h18v19h10V45h11v-7h9v7h9v24h12V53h17v7h10V35h7V23h11v12h7v35h8V57h16v7h9V47h14v24h11l6-34h19l6 34h9V59h18v16h24v9Z"/>
+          <path fill="url(#office-windows)" d="M36 59h11v13H36zM64 26h17v27H64zM55 56h28v9H55zM100 58h13v12h-13zM130 47h22v17h-22zM171 56h10v7h-10zM199 40h18v16h-18zM208 59h7v10h-7zM254 49h8v14h-8zM287 43h13v24h-13zM318 62h10v10h-10z"/>
+          <path stroke="#608894" fill="none" d="m285 40 17 28m0-28-17 28"/>
+        </svg>
+        <div class="opening-title">
+          <label for="opening-progress">Opening the office</label>
+          <span aria-hidden="true">0%</span>
+        </div>
+        <progress id="opening-progress" value="0" max="100"></progress>
+        <div role="status">Getting things ready…</div>
+      </div>
+    </div>
     <script>
-      const bootScreen = document.getElementById("boot");
-      bootScreen.hidden = false;
-      // Preserve the HTML fallback on browsers without WebGL.
-      setTimeout(() => bootScreen.remove(), 8000);
+      const officeLoading = (() => {
+        const screen = document.getElementById("boot");
+        const bar = screen.querySelector("progress");
+        const percent = screen.querySelector("span");
+        const status = screen.querySelector('[role="status"]');
+        const scripts = document.querySelectorAll("head script[src]:not([data-scene])");
+        // One unit per startup script, the scene imports, and each build step.
+        const stages = [
+          "Drawing the Chicago skyline…",
+          "Adding the river and trains…",
+          "Setting up the desk…",
+          "Filling in the notebook…",
+          "Turning on the lights…",
+          "Drawing the first view…",
+        ];
+        const total = scripts.length + 1 + stages.length;
+        let loaded = 0;
+        let timer;
+        function dismiss() {
+          clearTimeout(timer);
+          screen.remove();
+        }
+        function show(done, message) {
+          if (!screen.isConnected) return;
+          bar.value = Math.round(100 * done / total);
+          percent.textContent = bar.value + "%";
+          if (message) status.textContent = message;
+          // Keep the plain HTML site accessible if startup stalls.
+          clearTimeout(timer);
+          timer = setTimeout(dismiss, 8000);
+        }
+        screen.hidden = false;
+        show(0);
+        for (const script of scripts) {
+          script.addEventListener("load", () => show(++loaded), { once: true });
+        }
+        document.querySelector("[data-scene]").addEventListener("error", dismiss);
+        return {
+          stage(index) {
+            show(scripts.length + 1 + index, stages[index]);
+            // Let the browser paint before the next block of synchronous work.
+            if (!document.hidden && screen.isConnected)
+              return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+          },
+          finish() {
+            show(total, "Welcome in!");
+            clearTimeout(timer);
+            screen.classList.add("complete");
+            setTimeout(dismiss, 180);
+          },
+          dismiss,
+        };
+      })();
     </script>
     <main aria-label="Chicago corner office">
       <div id="scene">
