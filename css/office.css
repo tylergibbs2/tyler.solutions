@@ -56,25 +56,58 @@ h1 {
   clip-path: inset(50%);
   pointer-events: none;
 }
-#motion:hover {
-  color: var(--gold);
-  transform: translateY(-2px);
-}
-#motion {
+.controls {
   position: absolute;
-  right: 2%;
-  top: 3%;
-  z-index: 1;
-  border: 1px solid #fff5de77;
-  background: #12101a66;
+  right: max(16px, 2%, env(safe-area-inset-right));
+  top: max(16px, 3%, env(safe-area-inset-top));
+  z-index: 3;
+  display: flex;
+  padding: 2px;
+  border: 1px solid #fff5de55;
+  border-radius: 28px;
+  background: #171524db;
+  box-shadow: 0 3px 10px #08071533;
+}
+.controls button {
+  position: relative;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
-  font: bold 16px Arial;
 }
-#motion:before {
-  content: "Ⅱ";
+.controls button:is(:hover, :focus-visible) {
+  background: #fff5de18;
+  color: var(--gold);
 }
-.paused #motion:before {
-  content: "▶";
+#motion::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 18px;
+  background: #fff5de40;
+}
+.controls svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+#sound svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#motion .play {
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+#sound[aria-pressed="true"] .muted,
+#sound[aria-pressed="false"] .waves,
+body:not(.paused) #motion .play,
+.paused #motion .pause {
+  display: none;
 }
 [hidden] {
   display: none !important;
@@ -108,24 +141,10 @@ canvas {
   position: absolute;
   inset: 0;
 }
-#sound,
 .spot,
 #break {
   position: absolute;
   z-index: 2;
-}
-#sound {
-  right: calc(2% + 52px);
-  top: 3%;
-  border-radius: 50%;
-  background: #12101a66;
-  border: 1px solid #fff5de77;
-}
-#sound svg {
-  vertical-align: middle;
-}
-#sound[aria-pressed="true"] path:last-child {
-  display: none;
 }
 .spot {
   transform: translate(-50%, -50%);
@@ -152,6 +171,7 @@ main:after {
 #break {
   clip-path: inset(50%);
 }
+.inspecting .controls,
 .inspecting main > button,
 .inspecting main:after {
   visibility: hidden;
@@ -338,100 +358,67 @@ dialog[data-view="stats"] {
   font-weight: 500;
   letter-spacing: -0.025em;
 }
-/* Temporary scene preview */
-#preview {
-  position: absolute;
-  top: 3%;
-  left: 2%;
-  z-index: 4;
-  font: 600 14px system-ui;
-  color: #fff5de;
-}
-#preview summary,
-#preview > div {
-  background: #131423eb;
-  border: 1px solid #fff5de66;
-  border-radius: 6px;
-}
-#preview summary {
-  width: max-content;
-  padding: 10px 14px;
-  cursor: pointer;
-}
-#preview > div {
-  margin-top: 6px;
-  padding: 14px;
-  width: 225px;
-  max-height: 73dvh;
-  overflow: auto;
-}
-#preview label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 9px;
-}
-#preview select,
-#use-clock {
-  font: inherit;
-  color: inherit;
-  border: 1px solid #fff5de44;
-  background: #303345;
-  border-radius: 4px;
-  padding: 6px;
-}
-#preview select {
-  width: 115px;
-}
-#preview input {
-  accent-color: #ffce81;
-}
-#time-slider,
-#use-clock {
-  width: 100%;
-  margin: 0 0 10px;
-}
-#use-clock {
-  margin-bottom: 0;
-}
-#use-clock:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.inspecting #preview {
-  visibility: hidden;
-}
 /* Ink lives on the mesh. Keep the DOM for focus, link targets and scrolling. */
-.ready dialog[data-view="about"] :is(.bar, #about) {
-  opacity: 0;
-}
 .ready dialog[data-view="about"] {
   container-type: inline-size;
-  font-size: clamp(17px, min(5.25cqw, 3.7vh), 34px);
+}
+.ready dialog[data-view="about"] :is(.bar, #about) {
+  opacity: 0;
+  --rule: clamp(24px, min(7.5cqw, 5.4vh), 50px);
+  line-height: var(--rule);
 }
 .ready [data-view="about"] .bar {
   position: absolute;
   right: 0;
   top: 0;
 }
+.ready [data-view="about"] #close {
+  line-height: var(--rule);
+  padding-bottom: max(0px, 44px - var(--rule));
+}
 .ready #about {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12%;
+  column-gap: 12%;
   font-size: clamp(17px, min(5.2cqw, 3.7vh), 34px);
 }
 .ready #about h2 {
-  font-size: 1.35em;
+  margin: 0 0 var(--rule);
+  font-size: 1.28em;
+  line-height: var(--rule);
 }
 .ready #about .links {
-  padding-top: 42px;
+  padding-top: calc(2 * var(--rule));
+}
+.ready #about p {
+  margin: 0;
 }
 .ready #about button {
+  display: block;
   text-align: left;
+  margin-top: var(--rule);
+}
+.ready #about :is(button, a) {
+  line-height: var(--rule);
+  padding-bottom: var(--rule);
 }
 .ready #about .social {
-  gap: 0.5em;
-  margin-top: 0.7em;
+  column-gap: 0.55em;
+  row-gap: calc(2 * var(--rule) - max(44px, var(--rule)));
+}
+.ready #about .social a {
+  padding-bottom: max(0px, 44px - var(--rule));
+}
+@media (max-height: 420px) {
+  .ready dialog[data-view="about"] :is(.bar, #about) {
+    --rule: 22px;
+  }
+  .ready #about {
+    font-size: 16px;
+  }
+  .ready #about button {
+    margin-top: 0;
+  }
 }
 dialog[data-view="stats"] {
   border-radius: 3.2% / 5%;

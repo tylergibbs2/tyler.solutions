@@ -1,4 +1,4 @@
-import { buildRiver } from "./river.js";
+import { buildRiver } from "./river.js?v=6";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: false });
 scene.append(renderer.domElement);
@@ -79,7 +79,20 @@ const wood = grain("#984e32", true),
   black = 0x241e2a;
 const ambient = new T.HemisphereLight(0xffebff, 0x916384, 1),
   sun = new T.DirectionalLight(0xffc596, 2);
-sun.position.set(-6, 8, 3);
+// Only refresh the desk shadow map when the layout or daylight changes.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+sun.shadow.autoUpdate = false;
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, {
+  left: -6, right: 6, bottom: -6, top: 6, near: 0.5, far: 28,
+});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.normalBias = 0.012;
+sun.shadow.bias = -0.0003;
+sun.target.position.set(0, 0, 1);
+world.add(sun.target);
 world.add(ambient, sun);
 world.fog = new T.FogExp2(0x97779e, 0.017);
 // The riverfront has its own projection so the far bank stays above the desk.
@@ -87,9 +100,11 @@ const skyline = new T.Scene();
 const skylight = new T.HemisphereLight(),
   directLight = new T.DirectionalLight();
 skyline.add(city, skylight, directLight);
-const cityCam = new T.PerspectiveCamera(46, 1, 0.1, 130);
+// The nearest riverbank is six units away. Keep depth precision for the trusses.
+const cityScale = () => (innerWidth / innerHeight < 1.05 ? 0.69 : 0.91);
+const cityCam = new T.PerspectiveCamera(46, 1, 4, 130);
 cityCam.position.set(0, 5, 27);
-skyline.fog = new T.Fog(0x77678f, 32, 79);
+skyline.fog = new T.Fog(0x77678f, 34, 104);
 renderer.autoClear = false;
 const targets = [];
 function target(button, object, w, h, exterior = false) {
@@ -102,8 +117,16 @@ function target(button, object, w, h, exterior = false) {
     exterior,
   });
 }
+const facades = [];
+let windowGlow;
 function facade(cols, rows, base, lit = 0.26) {
-  return texture(cols * 8, rows * 10, (c) => {
+  const windows = document.createElement("canvas");
+  windows.width = cols * 8;
+  windows.height = rows * 10;
+  const lights = windows.getContext("2d");
+  const panes = windows.cloneNode();
+  const glass = panes.getContext("2d");
+  const paint = texture(cols * 8, rows * 10, (c) => {
     c.fillStyle = base;
     c.fillRect(0, 0, cols * 8, rows * 10);
     for (let x = 0; x < cols; x++)
@@ -117,9 +140,33 @@ function facade(cols, rows, base, lit = 0.26) {
             : random() > 0.5
               ? "#ffffff18"
               : "#769ad034";
+        if (r < lit) {
+          // A thin warm reveal around the glass, baked once per facade.
+          lights.fillStyle = "#61351e";
+          lights.fillRect(x * 8, y * 10 + 1, 7, 7);
+          lights.fillStyle = c.fillStyle;
+          lights.fillRect(x * 8 + 1, y * 10 + 2, 5, 5);
+          c.fillStyle = "#99b3d755";
+        }
         c.fillRect(x * 8 + 1, y * 10 + 2, 5, 5);
+        glass.fillStyle = "#fff";
+        glass.fillRect(x * 8 + 1, y * 10 + 2, 5, 5);
       }
   });
+  const surface = new T.MeshPhongMaterial({
+    map: paint.map,
+    specular: 0x839ab6,
+    specularMap: new T.CanvasTexture(panes),
+    shininess: 12,
+  });
+  surface.specularMap.magFilter = T.NearestFilter;
+  // The bright windows glow independently of the shaded facade.
+  surface.emissiveMap = new T.CanvasTexture(windows);
+  surface.emissiveMap.colorSpace = T.SRGBColorSpace;
+  surface.emissiveMap.magFilter = T.NearestFilter;
+  surface.emissive.set(0xffdfbb);
+  facades.push(surface);
+  return surface;
 }
 const landmarks = [];
 function frameBuildings(a) {
@@ -129,7 +176,7 @@ function frameBuildings(a) {
     object.position.x = (x + offset * t) * Math.min(1, a / (1.6 * city.scale.x));
   }
 }
-const walls = [];
+
 for (let row = 0; row < 3; row++) {
   let x = -47;
   while (x < 47) {
@@ -143,7 +190,6 @@ for (let row = 0; row < 3; row++) {
       ["#28314e", "#443956", "#26283e"][row],
       0.08 + random() * 0.23,
     );
-    walls.push(wall);
     const z = -36 + row * 10 - random() * 3;
     box(city, wall, x, h / 2 - 4, z, w, h + 5.4, 3);
     box(city, 0x292538, x, h - 1.26, z, w + 0.06, 0.15, 3.1);
@@ -225,7 +271,7 @@ function tower(key, x, levels) {
           0.08,
         ).rotation.z = side * Math.atan(w / h);
       }
-    const lit = wall.map.image,
+    const lit = wall.emissiveMap.image,
       ctx = lit.getContext("2d"),
       base = ctx.getImageData(0, 0, lit.width, lit.height);
     const pattern = Array.from({ length: rows * cols }, () => random());
@@ -233,6 +279,8 @@ function tower(key, x, levels) {
     const depth = levels.reduce((sum, [, height]) => sum + height, 0) - y - h;
     let previous = -1;
     lights.push((time) => {
+      if (time >= 0 && time < 9) wall.emissiveIntensity = 1.4;
+      else wall.emissiveIntensity = windowGlow;
       const count = Math.max(
         0,
         Math.min(
@@ -252,7 +300,7 @@ function tower(key, x, levels) {
         ctx.fillStyle = pattern[j] < 0.51 ? "#ffab3c" : "#fff3b8";
         ctx.fillRect((j % cols) * 8 + 1, Math.floor(j / cols) * 10 + 2, 5, 5);
       }
-      wall.map.needsUpdate = true;
+      wall.emissiveMap.needsUpdate = true;
     });
     y += h;
   }
@@ -306,7 +354,40 @@ const water = texture(1024, 512, (c) => {
       c.fillStyle = random() > 0.45 ? "#ffbc69ae" : "#ff864d69";
     c.fillRect(x, y, random() * 9 + 1, 1 + random() * 2);
   }
+  // The texture runs from z = -9 to 23. Shade the channel under the bridge.
+  const shade = c.createLinearGradient(0, 0, 0, 208);
+  shade.addColorStop(0, "#141729");
+  shade.addColorStop(0.3, "#141729ef");
+  shade.addColorStop(0.7, "#141729a0");
+  shade.addColorStop(1, "#14172900");
+  c.fillStyle = shade;
+  c.fillRect(0, 0, 1024, 208);
 });
+// Paint a broken path of light below the sun or moon. The existing UV
+// animation moves the glints with the current without another render pass.
+const riverPaint = water.map.image.getContext("2d");
+const baseRiver = riverPaint.getImageData(0, 0, 1024, 512);
+function reflectSky({ skyX, day, night, clouds }) {
+  riverPaint.putImageData(baseRiver, 0, 0);
+  const tint = night > 0.5 ? "#c3dbff" : day > 0.5 ? "#fff9e0" : "#ffb45b";
+  const slope = (skyX - 0.5) * 0.85 * innerWidth / innerHeight;
+  const scale = cityScale();
+  let state = 719;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  riverPaint.save();
+  riverPaint.fillStyle = tint;
+  for (let i = 0; i < 390; i++) {
+    const z = 1.2 + rand() * 17;
+    const dx = (rand() + rand() - 1) * (1.9 + z * 0.055);
+    const x = slope * (27 / scale - z) + dx;
+    riverPaint.globalAlpha = (1 - clouds) * Math.min(1, (z - 1.2) / 3) *
+      (0.1 + rand() * 0.54) / (1 + dx * dx * 2);
+    riverPaint.fillRect(512 + x * 1024 / 60, (z + 9) * 16, 1 + rand() * 8, 1.5);
+  }
+  river.reflections(riverPaint, rand, 1 - day);
+  riverPaint.restore();
+  water.map.needsUpdate = true;
+}
 // Ripple the reflections in texture space so the waterline stays fixed.
 const riverSurface = new T.PlaneGeometry(60, 32, 24, 96);
 mesh(city, riverSurface, water, 0, -1.15, 7).rotation.x = -Math.PI / 2;
@@ -404,12 +485,18 @@ for (const side of [-1, 1]) {
 const wake = Array.from({ length: 40 }, () =>
   box(taxi, rail, 0, -0.06, 0, 0.27, 0.01, 0.05),
 );
-// The elevated railway follows the far bank.
-const viaduct = group(city, 0, -0.65, -7);
-box(viaduct, dark, 0, 0, 0, 60, 0.24, 0.8);
-for (let i = -12; i <= 12; i++)
-  box(viaduct, 0x743c30, i * 2.6, -0.39, 0, 0.18, 0.73, 0.49);
-buildRiver({
+// Isolate the boat's materials from the shared rails and city lights.
+const taxiMaterials = new Map();
+for (const part of taxi.children) {
+  const source = part.material;
+  if (!taxiMaterials.has(source)) {
+    const material = source.clone();
+    material.transparent = true;
+    taxiMaterials.set(source, material);
+  }
+  part.material = taxiMaterials.get(source);
+}
+const river = buildRiver({
   T,
   city,
   group,
@@ -417,18 +504,18 @@ buildRiver({
   box,
   cyl,
   basic,
-  panel,
   texture,
   random,
   dark,
   trim,
-  water,
-  viaduct,
   batch,
 });
 // CTA 5000-series cars. Paint the fluting, glazing and legends at the same
 // scale on each car, with separate geometry for the roof, trucks and cab.
-const train = group(viaduct, 0, 0.13, 0);
+// Wheel centers sit 0.11 above the car origin with a radius of 0.13.
+const trainScale = 0.8;
+const train = group(city, 0, river.railTop + 0.02 * trainScale, 0);
+train.scale.setScalar(trainScale);
 const steel = new T.MeshLambertMaterial({ color: 0xb2b5c0 }),
   roofMetal = new T.MeshLambertMaterial({ color: 0x808595 }),
   cabBlue = new T.MeshLambertMaterial({ color: 0x124693 });
@@ -555,8 +642,9 @@ for (let j = 0; j < 6; j++) {
   for (const x of [-1.84, 1.84]) {
     box(car, dark, x, 0.12, 0, 0.97, 0.17, 0.94);
     for (const dx of [-0.34, 0.34])
-      cyl(car, dark, x + dx, 0.11, 0.44, 0.13, 0.13, 0.17, 8).rotation.x =
-        Math.PI / 2;
+      for (const z of [-0.44, 0.44])
+        cyl(car, dark, x + dx, 0.11, z, 0.13, 0.13, 0.17, 12).rotation.x =
+          Math.PI / 2;
   }
   for (const x of [-2.8, 2.8]) {
     box(car, cabBlue, x, 0.7, 0, 0.075, 0.96, 1.034);
@@ -568,15 +656,46 @@ for (let j = 0; j < 6; j++) {
     }
   }
 }
-function lightRiverfront() {
-  const { season, day, night, hour, clouds } = weather.exterior;
+// Two instanced layers beyond the original blocks. Keep the central sky open.
+const officeSeed = seed;
+[-46, -62].forEach((z, layer) => {
+  const row = group(city, 0, 0, z);
+  const glass = ["#455475", "#394362", "#585370"].map((color) =>
+    facade(14, 42, color, 0.085),
+  );
+  const crown = new T.MeshLambertMaterial({ color: 0x434762 });
+  for (let x = -94; x < 94;) {
+    const w = 2.4 + random() * 4.3;
+    const center = x + w / 2;
+    const gap = T.MathUtils.smoothstep(Math.abs(center - 3), 4, 18);
+    const h = 6.8 + layer * 1.9 + random() ** 2 * (2.1 + 7.6 * gap);
+    const depth = -random() * 5;
+    const wall = glass[Math.floor(random() * glass.length)];
+    box(row, wall, center, h / 2 - 1, depth, w, h, 3.6);
+    box(row, crown, center, h - 0.65, depth, w * 0.68, 0.75, 2.5);
+    if (random() < 0.35)
+      box(row, crown, center, h + 0.45, depth, 0.12, 2.3, 0.12);
+    x += w + 0.28;
+  }
+  batch(row);
+});
+seed = officeSeed;
+
+function updateLighting() {
+  const exterior = weather.exterior;
+  const { season, day, night, hour, clouds } = exterior;
+  river.frame(innerWidth / innerHeight);
+  reflectSky(exterior);
+  const dusk = 1 - day - night;
   const tint = [0xd4e7ff, 0xe1f0ff, 0xfff5e3, 0xffdeae][season];
   const twilight = hour < 12 ? 0xf5adb5 : 0xff823d;
   const diffuse = new T.Color(0x8194cc)
     .lerp(new T.Color(tint), day)
     .lerp(new T.Color(0xbacbde), clouds)
     .lerp(new T.Color(0x8097dc), night);
-  skylight.color.copy(diffuse);
+  // Cooler sky fill keeps the shadowed sides distinct from the low sun.
+  skylight.color.copy(diffuse).lerp(new T.Color(0x829fdd),
+    (0.22 * day + 0.42 * dusk) * (1 - clouds));
   skylight.groundColor
     .set(season === 0 ? 0xc0cde6 : 0x8e8493)
     .lerp(new T.Color(0x5c5683), night);
@@ -585,9 +704,32 @@ function lightRiverfront() {
     .set(twilight)
     .lerp(new T.Color(tint), day)
     .lerp(new T.Color(0x839ede), night);
-  directLight.position.set((hour - 12.5) * 0.16, 0.25 + day, 0.8);
+  const azimuth = (hour - 12.5) * 0.21;
+  directLight.position.set(azimuth, 0.24 + day, 0.78);
+  directLight.color.lerp(new T.Color(0xffcf98), day * (1 - clouds) * 0.38);
   directLight.intensity =
-    (1.45 + 0.55 * day) * (1 - 0.82 * clouds) * (1 - night) + 0.2 * night;
+    (1.95 + 0.2 * day) * (1 - 0.82 * clouds) * (1 - night) + 0.2 * night;
+  const glow = night + 0.66 * dusk + 0.18 * clouds * day;
+  windowGlow = 0.055 + 1.22 * glow;
+  for (const wall of facades) wall.emissiveIntensity = windowGlow;
+  skyline.fog.color.set(hour < 12 ? 0xe0a39d : 0xd08a82)
+    .lerp(haze, day).lerp(new T.Color(0x282c51), night);
+  // Match the apparent depth on phones where the city is scaled down.
+  const scale = cityScale();
+  skyline.fog.near = cityCam.position.z + 6 * scale;
+  skyline.fog.far = cityCam.position.z + scale * (78 - 13 * clouds - 6 * dusk);
+  water.color.set(0xffdbcb).lerp(new T.Color(0xe5f4ff), day)
+    .lerp(new T.Color(0x727eac), night);
+  river.light(glow, day, night, water.color);
+  ambient.color.set(0xffe3d0).lerp(diffuse, 0.52 + 0.38 * night);
+  ambient.groundColor.set(0xad7770).lerp(new T.Color(0x705471), night);
+  ambient.intensity = 2.36 - 0.24 * day - 0.78 * night + 0.3 * clouds * day;
+  sun.position.set(azimuth * 6, 3 + 5 * day, -7);
+  sun.color.copy(directLight.color);
+  sun.intensity = directLight.intensity * (1 + day * 0.23);
+  sun.shadow.intensity = 0.75 - clouds * 0.46;
+  sun.shadow.needsUpdate = true;
+  dirty = true;
   for (const { sides } of trainSides)
     for (const side of sides)
       side.emissiveIntensity =
@@ -596,26 +738,34 @@ function lightRiverfront() {
         0.36 * (1 - day - night) +
         0.18 * clouds * (1 - night);
 }
-lightRiverfront();
-document.addEventListener("scenechange", lightRiverfront);
-// Window
+
+// Keep the window in its own group so batching preserves its shadow casters.
+const windowFrame = group(room);
 for (let x of [-5.8, 5.8]) {
-  box(room, black, x, 3, -1.75, 0.15, 13, 0.27);
-  box(room, wood, x - 0.08, 3, -1.64, 0.032, 13, 0.08);
+  box(windowFrame, black, x, 3, -1.75, 0.15, 13, 0.27);
+  box(windowFrame, wood, x - 0.08, 3, -1.64, 0.032, 13, 0.08);
 }
-box(room, black, 0, 1.29, -1.75, 22, 0.13, 0.34);
-box(room, wood, 0, 1.18, -1.55, 22, 0.16, 0.7);
+box(windowFrame, black, 0, 1.29, -1.75, 22, 0.13, 0.34);
+box(windowFrame, wood, 0, 1.18, -1.55, 22, 0.16, 0.7);
 // Solid backing under the seams and behind the sill, including grazing views.
 box(room, 0x351b1b, 0, 0.78, 3.5, 22, 0.4, 10.7);
 box(room, 0x371d1b, 0, 0.93, -1.53, 22, 0.45, 0.52);
 for (let i = 0; i < 28; i++)
   box(room, wood, 0, 0.89, -1.18 + i * 0.35, 22, 0.22, 0.344);
 // Computer
-function shadow(x, z, w, d) {
+function shadow(x, z, w, d, rectangular = false) {
   const o = panel(
     room,
     texture(64, 64, (c) => {
+      if (rectangular) {
+        for (let i = 1; i <= 11; i++) {
+          c.fillStyle = "rgba(23, 13, 26," + i * 0.016 + ")";
+          c.fillRect(i, i, 64 - 2 * i, 64 - 2 * i);
+        }
+        return;
+      }
       const g = c.createRadialGradient(32, 32, 1, 32, 32, 32);
+      g.addColorStop(0.48, "#150817ac");
       g.addColorStop(0, "#150817ef");
       g.addColorStop(1, "#18071700");
       c.fillStyle = g;
@@ -632,15 +782,12 @@ function shadow(x, z, w, d) {
   o.rotation.x = -Math.PI / 2;
   return o;
 }
-const shadows = [
-  shadow(0, 0, 4, 2.4),
-  shadow(0, 0.86, 1.5, 1),
-  shadow(0, 1.25, 2.7, 2),
-];
-shadow(-3.55, 0.52, 2, 2);
-shadow(3.62, 0.3, 2, 2);
-shadow(3.91, 1.52, 2.5, 2);
-shadow(2.55, -0.58, 2, 1.7);
+// Attach contact shadows to the object so they follow responsive transforms.
+function contact(parent, w, d, rectangular = false, y = 0.004) {
+  const patch = shadow(0, 0, w, d, rectangular);
+  parent.add(patch);
+  patch.position.y = y;
+}
 const pc = group(room, -1.54, 1, -0.04);
 pc.rotation.y = 0.31;
 const graphite = grain("#444050"),
@@ -724,6 +871,9 @@ function displayScreen(note = "", command = "", scroll = 0) {
   screen.map.needsUpdate = true;
 }
 displayScreen();
+const monitorGlow = new T.PointLight(0x64deff, 0.4, 2.7);
+monitorGlow.position.set(0, 1.08, 1.04);
+pc.add(monitorGlow);
 screen.map.minFilter = T.LinearMipmapNearestFilter;
 const crt = panel(pc, screen, 0, 1.27, 0.762, 2.12, 1.29);
 const cursor = panel(crt, basic(0xf7f3d4), -0.076, -0.266, 0.002, 0.057, 0.1);
@@ -817,8 +967,7 @@ light.position.set(-0.49, 1.35, 0.21);
 deskLamp.add(light);
 target(".lamp", shade, 1.26, 0.79);
 
-shadows[1].position.z = 0.49;
-shadows[1].scale.set(0.8, 0.84, 1);
+
 const mug = group(room, 1.99, 1, 0.49);
 const porcelain = new T.MeshPhongMaterial({
   color: 0xffecd4,
@@ -911,11 +1060,11 @@ new FontFace("Notebook", "url(fonts/caveat.ttf)").load().then((font) => {
   const c = paper.map.image.getContext("2d");
   c.fillStyle = "#28384a";
   c.font = "125px Notebook";
-  c.fillText("About me", 29, 201, 426);
+  c.fillText("About me", 29, 199, 426);
   c.font = "80px Notebook";
-  c.fillText("Tyler Gibbs", 548, 207, 390);
+  c.fillText("Tyler Gibbs", 548, 199, 390);
   c.font = "64px Notebook";
-  c.fillText("Chicago, IL", 564, 300);
+  c.fillText("Chicago, IL", 564, 285);
   c.strokeStyle = "#31455e";
   c.lineWidth = 6;
   c.beginPath();
@@ -1003,7 +1152,7 @@ const ventra = panel(pass, card, 0, 0, 0, 0.93, 0.581);
 ventra.rotation.x = -Math.PI / 2;
 // Walnut grain runs along the length of each board.
 box(room, 0x3a1814, 0, 1.06, -1.39, 22, 0.13, 0.19);
-const walnut = texture(
+const woodGrain = texture(
   2048,
   64,
   (c) => {
@@ -1026,14 +1175,24 @@ const walnut = texture(
   },
   true,
 );
+const walnut = new T.MeshPhongMaterial({
+  map: woodGrain.map,
+  specular: 0x38231a,
+  shininess: 15,
+});
 walnut.map.anisotropy = 8;
+contact(pc, 2.76, 1.64, true);
+contact(keyboard, 2.98, 1.04, true, -0.069);
+contact(deskLamp, 1.55, 1.55);
+const mugShadow = shadow(0, 0, 0.86, 0.86);
+contact(journal, 2.04, 1.55, true, -0.05);
 for (const plank of room.children)
   if (plank.material === wood && plank.scale.z === 0.344)
     plank.material = walnut;
 function plant(x, z, s) {
   const pot = group(room, x, 1, z);
   pot.scale.setScalar(s);
-  shadow(x, z, 1.42, 1.27);
+  contact(pot, 1.19, 1.19);
   cyl(pot, 0xbe5633, 0, 0.35, 0, 0.44, 0.307, 0.7);
   cyl(pot, 0x732b20, 0, 0.574, 0, 0.432, 0.432, 0.052);
   cyl(pot, 0xdf7742, 0, 0.679, 0, 0.486, 0.476, 0.147);
@@ -1071,6 +1230,7 @@ plant(-3.96, 0.52, 0.89);
 plant(3.88, 0.3, 0.88);
 for (let i = 0; i < 4; i++) {
   const book = group(room, 3.68, 1.115 + i * 0.231, 1.52);
+  contact(book, 1.59, 1.13, true, -0.112);
   book.rotation.y = (random() - 0.5) * 0.34;
   const cover = grain(["#17605d", "#9b4821", "#283f5b", "#7c1e26"][i]);
   for (const sign of [-1, 1])
@@ -1086,7 +1246,9 @@ for (const button of document.querySelectorAll(".secret"))
   button.onclick = () => {
     const key = button.dataset.effect;
     if (active.has(key)) return;
-    active.set(key, elapsed);
+    // A reduced-motion call shows the boat in the channel. Resume from there.
+    const still = key === "river" && document.body.classList.contains("paused");
+    active.set(key, still ? elapsed - 4.8 : elapsed);
     dirty = true;
   };
 function prop(g, id, w, h, y) {
@@ -1126,6 +1288,12 @@ function batch(parent) {
   }
 }
 for (const g of [city, keyboard, journal, room, ...train.children]) batch(g);
+room.traverse((o) => {
+  if (!o.isMesh || o.material.transparent) return;
+  if (o.material === walnut) o.receiveShadow = true;
+  else if (o.parent !== room && !o.material.isMeshBasicMaterial)
+    o.castShadow = true;
+});
 let bounce = -1;
 coffee.addEventListener("coffeestart", () => (bounce = elapsed));
 const outside = document.querySelector("#outside"),
@@ -1217,8 +1385,8 @@ let inkReady = false;
 function printPages() {
   const canvas = ink.map.image,
     c = canvas.getContext("2d");
-  c.drawImage(ruled.map.image, 0, 0, 768, 1180);
-  c.drawImage(ruled.map.image, 768, 0, 768, 1180);
+  c.fillStyle = "#ffe9bb";
+  c.fillRect(0, 0, canvas.width, canvas.height);
   const crease = c.createLinearGradient(653, 0, 883, 0);
   for (const [stop, tone] of [
     [0, "#72462500"],
@@ -1238,6 +1406,17 @@ function printPages() {
   c.translate(width / 2, height / 2);
   c.translate(-innerWidth / 2, -innerHeight / 2);
   const bounds = dialog.getBoundingClientRect();
+  // Use the same CSS line boxes for the ruling and the ink. Anchor the
+  // grid to the scrolling content so both stay together through a turn.
+  const about = dialog.querySelector("#about");
+  const pitch = parseFloat(getComputedStyle(about).lineHeight);
+  const top = about.getBoundingClientRect().top;
+  const baseline = top + pitch * 0.82;
+  const pageTop = (innerHeight - height) / 2;
+  const first = Math.ceil((pageTop - baseline) / pitch);
+  c.fillStyle = "#ac956c68";
+  for (let y = baseline + first * pitch; y < pageTop + height; y += pitch)
+    c.fillRect((innerWidth - width) / 2, y, width, Math.max(1, pitch * 0.045));
   c.beginPath();
   c.rect(bounds.x, bounds.y, bounds.width, bounds.height);
   c.clip();
@@ -1253,14 +1432,8 @@ function printPages() {
       range.setStart(node, match.index);
       range.setEnd(node, match.index + match[0].length);
       const r = range.getBoundingClientRect();
-      const metrics = c.measureText(match[0]);
-      const y =
-        r.top +
-        (r.height +
-          (metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent) -
-          (metrics.fontBoundingBoxDescent ??
-            metrics.actualBoundingBoxDescent)) /
-          2;
+      const row = Math.floor((r.top + r.height / 2 - top) / pitch);
+      const y = baseline + row * pitch;
       c.fillText(match[0], r.left, y);
       if (style.textDecorationLine.includes("underline"))
         c.fillRect(r.left, y + 2, r.width, 1);
@@ -1283,6 +1456,8 @@ function refreshInk() {
     dirty = true;
   }
 }
+document.fonts.ready.then(refreshInk);
+document.fonts.addEventListener("loadingdone", refreshInk);
 dialog.addEventListener("scroll", refreshInk);
 for (const event of ["pointerover", "pointerout", "focusin", "focusout"]) {
   dialog.addEventListener(event, () => requestAnimationFrame(refreshInk));
@@ -1426,6 +1601,10 @@ function destination(id) {
   let height = up.length() * plane.geometry.parameters.height;
   const portraitCard = id === "stats" && home.aspect < 0.86;
   if (portraitCard) [width, height] = [height, width];
+  // On short displays, fill more of the height so both pages stay readable.
+  const pageFit = id === "about" && home.aspect > 1.2
+    ? T.MathUtils.clamp(300 / innerHeight, 0.8, 0.94)
+    : 0.8;
   const visibleH =
     id === "stats"
       ? Math.max(
@@ -1433,7 +1612,7 @@ function destination(id) {
           width / (home.aspect * (portraitCard ? 0.835 : 0.89)),
         )
       : Math.max(
-          height / 0.8,
+          height / pageFit,
           Math.min(width / home.aspect / 0.84, height / 0.7),
         );
   const fov = id === "stats" ? 9 : id === "about" ? 23 : 46;
@@ -1529,12 +1708,25 @@ function fly(now) {
     ? opening
       ? total
       : 0
-    : T.MathUtils.clamp(flight.time + (opening ? dt : -1.28 * dt), 0, total);
+    : opening
+      ? Math.min(total, flight.time + dt)
+      : Math.max(0, flight.time - 1.28 * dt);
   const t =
     Math.min(opening ? travel : flight.returnFrom, flight.time) / travel;
   const f = t * t * t * (10 + t * (6 * t - 15));
   const { anchor, start, end, to, startDistance, endDistance } = path;
-  const distance = startDistance * (endDistance / startDistance) ** f;
+  let distance = startDistance * (endDistance / startDistance) ** f;
+  const progress = Math.max(
+    0,
+    (flight.time -
+      (opening || id === "stats" ? actionStart : flight.returnFrom)) /
+      actionDuration[id],
+  );
+  if (id === "about") {
+    // Show the whole turning sheet before moving into the phone reading view.
+    const fit = Math.max(1, to.pageWidth / (innerWidth * 0.91));
+    distance *= fit ** (f * (1 - smooth(progress, 0.48, 1)));
+  }
   cam.quaternion.slerpQuaternions(home.quaternion, to.quaternion, f);
   cam.position
     .lerpVectors(start, end, f)
@@ -1542,12 +1734,6 @@ function fly(now) {
     .applyQuaternion(cam.quaternion)
     .add(anchor);
 
-  const progress = Math.max(
-    0,
-    (flight.time -
-      (opening || id === "stats" ? actionStart : flight.returnFrom)) /
-      actionDuration[id],
-  );
   // Track the view down toward the desk rather than leaving sky at the
   // top of the frame while the windowsill moves up.
   if (id === "stats" || id === "about") {
@@ -1609,7 +1795,7 @@ function resize() {
     innerHeight,
   );
   cityCam.updateMatrixWorld();
-  city.scale.setScalar(portrait ? 0.69 : 0.91);
+  city.scale.setScalar(cityScale());
   city.position.y = city.scale.y - 1;
   riverTarget.position.set(tall ? 1.6 : 2.95, -1, tall ? -3 : 4.7);
   frameBuildings(a);
@@ -1623,8 +1809,13 @@ function resize() {
   keyboard.position.x = portrait ? -0.55 : -0.12;
   keyboard.scale.setScalar(portrait ? 0.86 : 1);
   // Stagger the controls in depth so each has room for a finger.
+  keyboard.position.y = 0.072 * keyboard.scale.y;
   journal.scale.setScalar(tall ? 1.38 : 1);
-  journal.position.set(tall ? 1.12 : portrait ? 0.97 : 0.59, 1.054, tall ? 2.55 : 1.25);
+  journal.position.set(
+    tall ? 1.12 : portrait ? 0.97 : 0.59,
+    1 + 0.054 * journal.scale.y,
+    tall ? 2.55 : 1.25,
+  );
   journal.rotation.y = -0.025 - 0.215 * smooth(room.scale.x, 0.8, 1);
   pass.rotation.y = room.scale.x === 1 ? 0.29 : 0;
   pass.scale.setScalar(tall ? 1.65 : portrait ? 1.12 : 1);
@@ -1633,6 +1824,8 @@ function resize() {
   deskLamp.position.x = portrait ? 2.94 : 2.58;
   mug.scale.setScalar(tall ? 1.65 : 1);
   mug.position.set(tall ? 1.87 : portrait ? 2.24 : 1.68, 1, tall ? 0.82 : 0.49);
+  mugShadow.position.set(mug.position.x, 1.003, mug.position.z);
+  mugShadow.scale.setScalar(mug.scale.x);
   pass.position.set(
     tall ? 1.45 : portrait ? 2.39 : 1.97,
     1.032,
@@ -1644,10 +1837,7 @@ function resize() {
   cardPivot.rotation.y = pass.rotation.y;
   cardFaces.scale.setScalar(room.scale.x * pass.scale.x);
 
-  [pc, mug, journal].forEach((o, i) => {
-    shadows[i].position.x = o.position.x;
-    shadows[i].position.z = o.position.z;
-  });
+  sun.shadow.needsUpdate = true;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   outside.width = innerWidth;
@@ -1678,6 +1868,8 @@ function resize() {
   }
   dirty = true;
 }
+updateLighting();
+document.addEventListener("scenechange", updateLighting);
 resize();
 addEventListener("resize", resize);
 motion.hidden = false;
@@ -1693,15 +1885,15 @@ function frame(now) {
     elapsed += dt;
     rippleWater(elapsed);
   }
+  river.walk(elapsed);
   const night = weather.lighting(dt, paused || !elapsed);
-  for (const wall of walls)
-    wall.color.setRGB(0.65 + 0.35 * night, 0.74 + 0.26 * night, 1);
-  skyline.fog.color.set(0x62577e).lerp(haze, weather.day);
-
-  ambient.intensity = 1.47 - night * 0.65 + weather.day * 0.42;
-  sun.intensity = 1.8 - night * 1.25 + weather.day * 0.4;
+  monitorGlow.intensity = (0.18 + night * 0.46) * (pc.scale.x * room.scale.x) ** 2;
+  monitorGlow.distance = 2.7 * room.scale.x * pc.scale.x;
   const lit = lamp.ariaPressed === "true";
-  light.intensity = lit ? 6 : 0;
+  const lampScale = room.scale.x * deskLamp.scale.x;
+  light.distance = 4 * lampScale;
+  light.intensity = lit ? (5 + night * 3) * lampScale ** 2 : 0;
+  glassShade.color.set(lit ? 0xffffff : 0x94a4ab);
   bulb.color.set(lit ? 0xffec9a : 0x544134);
   const note = message.classList.contains("revealed")
     ? message.textContent
@@ -1719,6 +1911,7 @@ function frame(now) {
   const lift = paused
     ? 0
     : Math.sin(Math.PI * Math.min(1, (elapsed - bounce) / 0.52));
+  mugShadow.material.opacity = 1 - 0.55 * lift;
   mug.position.y = 1 + lift * 0.09;
   mug.rotation.z = 0.07 * lift;
   for (let i = 0; i < steam.length; i++) {
@@ -1729,9 +1922,10 @@ function frame(now) {
   const phase = (elapsed + 1.5) % 34,
     progress = (phase % 17) / 8.6;
   const direction = phase < 17 ? 1 : -1;
-  train.position.x = (progress * (62 + carPitch * 6) - 31) * direction;
-  if (train.scale.x !== direction) {
-    train.scale.x = direction;
+  const run = Math.max(31, 14 * home.aspect + 4);
+  train.position.x = (progress * (2 * run + carPitch * 6 * trainScale) - run) * direction;
+  if (train.scale.x !== direction * trainScale) {
+    train.scale.x = direction * trainScale;
     for (const { face, sides } of trainSides)
       face.material = sides[direction === 1 ? 0 : 1];
   }
@@ -1751,25 +1945,32 @@ function frame(now) {
     parts.forEach((update) => update(age));
     if (age >= 9) active.delete(key);
   }
-  const age = active.has("river")
-    ? paused
-      ? 7.1
-      : elapsed - active.get("river")
-    : -1;
+  const age = active.has("river") ? elapsed - active.get("river") : -1;
   if (age >= 12) active.delete("river");
   taxi.visible = age >= 0 && age < 12;
-  taxi.position.set(-1.9 + age * 0.545, -1, -5 + age * 1.5);
-  if (cam.aspect < 1.05) taxi.position.x += 1.27;
-  taxi.rotation.y = -1.29 + 0.32 * Math.sin(Math.max(0, age - 3) * 0.44);
+  // Start in the bridge shadow, then arc toward the gap beside the monitor.
+  const taxiProgress = Math.max(0, age / 12);
+  const z = -5 + 27 * taxiProgress;
+  const portrait = home.aspect < 1.05;
+  const x = portrait
+    ? home.aspect * (3.5 + taxiProgress - 3 * taxiProgress ** 2)
+    : -0.65 + 6 * taxiProgress - 2 * taxiProgress ** 2;
+  const dx = portrait
+    ? home.aspect * (1 - 6 * taxiProgress)
+    : 6 - 4 * taxiProgress;
+  taxi.position.set(x, -1.1, z);
+  taxi.rotation.y = -Math.atan2(27, dx);
+  const reveal = smooth(z, -5, 0.5);
+  for (const material of taxiMaterials.values()) material.opacity = reveal;
   taxi.rotation.z = 0.023 * Math.sin(elapsed * 3);
   wake.forEach((o, i) => {
     const t = (elapsed + i * 0.29) % 1;
     o.position.set(
       -1.5 - t * 2.25,
-      -0.075,
+      -0.035,
       Math.sin(i * 37) * (0.25 + t * 0.6),
     );
-    o.scale.x = 0.3 * (1 - t);
+    o.scale.x = 0.3 * (1 - t) * smooth(z, 0, 3);
   });
 
   ctx.clearRect(0, 0, innerWidth, innerHeight);

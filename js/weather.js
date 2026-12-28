@@ -3,74 +3,23 @@
 const weather = (() => {
   const surface = document.querySelector("#sky");
   const sky = surface.getContext("2d", { willReadFrequently: true });
-  let season, night, mode, day, hour;
+  let season, night, mode, day, hour, skyX;
   const clamp = (n) => Math.max(0, Math.min(1, n));
   let darkness = 0;
-  // Temporary preview overrides are in memory only. Live time remains the default.
-  const preview = document.querySelector("#preview");
-  preview.hidden =
-    !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) &&
-    !new URLSearchParams(location.search).has("preview");
-  const seasons = preview.querySelector("#season"),
-    period = preview.querySelector("#light-time");
-  const clock = preview.querySelector("#time-slider"),
-    rain = preview.querySelector("#rain-check");
   const daylightFor = (month) =>
     6 + 1.45 * Math.cos(((month - 5) * Math.PI) / 6);
-  let manual = false;
-  function setPreview() {
-    manual = true;
-    const span = daylightFor(seasons.selectedIndex * 3);
-    if (period.selectedIndex < 4)
-      clock.value = Math.round(
-        [12.5 - span, 12.5, 12.5 + span, 23][period.selectedIndex] * 60,
-      );
-    update();
-  }
-  seasons.onchange = period.onchange = setPreview;
-  rain.onchange = setPreview;
-  clock.oninput = () => {
-    period.selectedIndex = 4;
-    setPreview();
-  };
-  preview.querySelector("#use-clock").onclick = () => {
-    manual = false;
-    update();
-    preview.open = false;
-  };
   function update() {
     const now = new Date(),
-      month = manual ? seasons.selectedIndex * 3 : now.getMonth();
-    hour = manual
-      ? Number(clock.value) / 60
-      : now.getHours() + now.getMinutes() / 60;
+      month = now.getMonth();
+    hour = now.getHours() + now.getMinutes() / 60;
     season = Math.floor(((month + 1) % 12) / 3);
     const daylight = daylightFor(month);
     const sun = daylight - Math.abs(hour - 12.5);
     night = clamp((0.15 - sun) / 1.35);
     day = clamp((sun - 0.25) / 1.85);
     mode = ["Snow", "Rain", "Clear", "Autumn leaves"][season];
-    if (
-      season === 2 &&
-      (manual ? rain.checked : (now.getDate() + Math.floor(hour / 4)) % 5 === 0)
-    )
+    if (season === 2 && (now.getDate() + Math.floor(hour / 4)) % 5 === 0)
       mode = "Rain";
-
-    if (!manual) {
-      seasons.selectedIndex = season;
-      period.selectedIndex =
-        night > 0.5 ? 3 : day > 0.5 ? 1 : hour < 12 ? 0 : 2;
-      clock.value = Math.round(hour * 60);
-      rain.checked = season === 2 && mode === "Rain";
-    }
-    const minutes = Number(clock.value);
-    preview.querySelector("#shower").hidden = season !== 2;
-    preview.querySelector("#clock-readout").textContent =
-      (Math.floor(minutes / 60) % 12 || 12) +
-      ":" +
-      String(minutes % 60).padStart(2, "0") +
-      (minutes < 720 ? " AM" : " PM");
-    preview.querySelector("#use-clock").disabled = !manual;
     darkness = night;
     const w = (surface.width = innerWidth),
       h = (surface.height = innerHeight);
@@ -112,7 +61,14 @@ const weather = (() => {
           : 0.49 + 0.105 * clamp(0.5 + (hour - 12.5) / (2 * daylight))),
       y = h * (night > 0.5 ? 0.177 : 0.228 - 0.12 * clamp(sun / daylight)),
       r = Math.min(w, h) * 0.044;
+    skyX = x / w;
     sky.save();
+    const halo = sky.createRadialGradient(x, y, r * 0.6, x, y, r * 5);
+    halo.addColorStop(0, night > 0.5 ? "#c8dcff55" : "#fff4bba8");
+    halo.addColorStop(0.35, night > 0.5 ? "#b0c7ff14" : "#ffc96b38");
+    halo.addColorStop(1, "#ffffff00");
+    sky.fillStyle = halo;
+    sky.fillRect(0, 0, w, h);
     sky.translate(x, y);
     sky.scale(r, r);
     function facet(color, points) {
@@ -302,6 +258,7 @@ const weather = (() => {
         day,
         night,
         hour,
+        skyX,
         clouds: mode === "Rain" ? 0.85 : mode === "Snow" ? 0.62 : 0,
       };
     },

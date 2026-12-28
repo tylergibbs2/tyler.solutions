@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tyler Gibbs</title>
     <link rel="modulepreload" href="js/three/three.module.min.js" />
-    <link rel="stylesheet" href="css/office.css?v=3" />
+    <link rel="stylesheet" href="css/office.css?v=5" />
     <script defer src="js/office.js?v=3"></script>
-    <script defer src="js/weather.js?v=3"></script>
+    <script defer src="js/weather.js?v=4"></script>
     <script defer src="js/loop.js?v=3"></script>
-    <script type="module" src="js/office3d.js?v=3"></script>
+    <script type="module" src="js/office3d.js?v=6"></script>
   </head>
   <body>
     <div id="boot" role="status" hidden><span>Opening the office</span></div>
@@ -23,53 +23,24 @@
       <div id="scene">
         <canvas id="sky"></canvas><canvas id="outside"></canvas>
       </div>
-      <details id="preview">
-        <summary>Preview</summary>
-        <div>
-          <label
-            >Season<select id="season">
-              <option>Winter</option>
-              <option>Spring</option>
-              <option>Summer</option>
-              <option>Autumn</option>
-            </select></label
-          >
-          <label
-            >Light<select id="light-time">
-              <option>Dawn</option>
-              <option>Daytime</option>
-              <option>Sunset</option>
-              <option>Night</option>
-              <option disabled>Custom</option>
-            </select></label
-          >
-          <label>Time<output id="clock-readout"></output></label>
-          <input
-            aria-label="Time of day"
-            id="time-slider"
-            type="range"
-            min="0"
-            max="1439"
-            step="1"
-          />
-          <label id="shower" hidden
-            >Summer rain<input type="checkbox" id="rain-check"
-          /></label>
-          <button id="use-clock">Use local time</button>
-        </div>
-      </details>
-      <button id="sound" aria-label="Sound" aria-pressed="false">
-        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z" />
-          <path
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            d="M15 8q4 4 0 8m3-11q7 7 0 14"
-          />
-          <path stroke="currentColor" stroke-width="3" d="M3 3l18 18" />
-        </svg>
-      </button>
+      <div class="controls" role="group" aria-label="Scene controls">
+        <button id="sound" aria-label="Sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9h4l5-4v14l-5-4H3z" />
+            <path class="muted" d="m16 9.5 5 5m0-5-5 5" />
+            <path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+          </svg>
+        </button>
+        <button id="motion" hidden aria-label="Pause animation">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <g class="pause">
+              <rect x="6" y="5" width="4" height="14" rx="1" />
+              <rect x="14" y="5" width="4" height="14" rx="1" />
+            </g>
+            <path class="play" d="M7 5l12 7-12 7z" />
+          </svg>
+        </button>
+      </div>
       <button
         class="spot lamp"
         aria-label="Desk lamp"
@@ -94,7 +65,6 @@
       ></button>
 
       <h1>Tyler Gibbs</h1>
-      <button id="motion" hidden aria-label="Pause animation"></button>
       <div class="fallback">
         <button data-open="projects">Projects</button
         ><button data-open="about">About</button
