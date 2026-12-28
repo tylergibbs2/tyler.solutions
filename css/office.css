@@ -293,27 +293,264 @@ dialog button:hover {
 dialog :focus-visible {
   outline-offset: -2px;
 }
-#projects {
-  color: #9cf7ce;
-  text-shadow: 0 0 9px #59ffac61;
-}
-#projects h2:before {
-  content: "> ";
-}
-#projects li a {
+#projects a {
   display: block;
-  padding: 0.24em;
+  padding: 0.3em;
   color: #fef6da;
 }
-#projects li a:before {
-  content: "↳ ";
-  color: #76c3bd;
+#projects .what {
+  display: block;
+  opacity: 0.75;
 }
-#projects li a:hover,
-#projects li a:focus-visible {
-  background: #bfffd6;
-  color: #062e30;
+/* Without the scene, the projects are a plain list. */
+body:not(.ready) #projects :is(canvas, .preview, .status, .taskbar) {
+  display: none;
+}
+/* With it, they are a small desktop that fills the monitor's screen. */
+.ready dialog[data-view="projects"] {
+  container-type: size;
+  -webkit-user-select: none;
+  user-select: none;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border-radius: 1.6cqh;
+  color: #2b2a33;
+  font: 600 clamp(12px, min(2.7cqh, 2.6cqw), 24px)/1.35 monospace;
+  --chrome: #d8ccb2;
+  --light: #f6efdd;
+  --shade: #8f8168;
+  --ink: #2b2a33;
+  --title: #274a78;
+  --task: max(40px, 8cqh);
+}
+.ready #projects {
+  position: absolute;
+  inset: 0;
+}
+/* Scanlines and a little curvature, over everything */
+.ready #projects:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(#0000 0 3px, #0a14240f 3px 5px),
+    radial-gradient(ellipse, #0000 68%, #06101c59);
+}
+.ready #projects canvas {
+  image-rendering: pixelated;
+}
+.window canvas {
+  position: static;
+}
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.window {
+  position: absolute;
+  inset: 4cqh 5cqw calc(var(--task) + 4cqh);
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 0.45em;
+  padding: 0.3em;
+}
+body:not(.ready) .window {
+  position: static;
+  display: block;
+}
+.ready :is(.window, .taskbar, #projects .taskbar span) {
+  background: var(--chrome);
+  box-shadow:
+    inset 2px 2px var(--light),
+    inset -2px -2px var(--shade);
+}
+.ready .window {
+  box-shadow:
+    inset 2px 2px var(--light),
+    inset -2px -2px var(--shade),
+    0.5em 0.6em #0a142466;
+}
+.ready .window h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.2em 0.6em;
+  background: var(--title);
+  color: #fff6e0;
+  font-size: 1.1em;
+}
+.ready #projects ul,
+.ready .preview {
+  background: #fbf5e6;
+  box-shadow:
+    inset 2px 2px var(--shade),
+    inset -2px -2px var(--light);
+}
+.ready #projects ul {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4em;
+  overflow: auto;
+}
+.ready #projects li {
+  flex: 1 0 auto;
+  display: flex;
+}
+.ready #projects a {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 0.7em;
+  padding: 0.15em 0.6em;
+  color: var(--ink);
+  outline-offset: -3px;
+}
+.ready #projects a canvas {
+  width: max(24px, 2em);
+  height: max(24px, 2em);
+}
+.ready #projects a.selected {
+  background: var(--title);
+  color: #fff6e0;
   text-decoration: none;
+}
+.ready #projects a:focus-visible {
+  outline: 2px dotted #ffd98a;
+}
+/* The preview already says it where there is room for one. */
+.ready #projects .what {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.preview {
+  padding: 0.6em;
+  overflow: hidden;
+}
+.preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 2px solid var(--ink);
+}
+.preview h3 {
+  margin: 0.6em 0 0.25em;
+  font-size: 1.15em;
+  line-height: 1.2;
+}
+.preview p {
+  margin: 0;
+}
+.status {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.05em 0.6em 0.15em;
+  font-size: 0.88em;
+}
+.status span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.taskbar {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--task);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0.9em 4px calc(8.6em + 10px);
+}
+.taskbar span {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 1.2em 0 0.9em;
+  box-shadow:
+    inset 2px 2px var(--shade),
+    inset -2px -2px var(--light) !important;
+}
+/* The way back sits where the start button would be. */
+.ready [data-view="projects"] .bar {
+  position: absolute;
+  float: none;
+  left: 4px;
+  bottom: 4px;
+  z-index: 2;
+}
+.ready [data-view="projects"] #close {
+  width: 8.6em;
+  height: calc(var(--task) - 8px);
+  min-height: 0;
+  padding: 0;
+  background: #c65a3c;
+  box-shadow:
+    inset 2px 2px #eb9a7c,
+    inset -2px -2px #82321f;
+  color: #fff6e0;
+  font: 700 1em monospace;
+}
+.ready [data-view="projects"] #close:hover {
+  background: #d86c4a;
+  text-decoration: none;
+}
+.ready [data-view="projects"] #close:active {
+  box-shadow:
+    inset 2px 2px #82321f,
+    inset -2px -2px #eb9a7c;
+}
+.ready [data-view="projects"] #close:focus-visible {
+  outline: 2px dotted #ffe6b0;
+  outline-offset: -6px;
+}
+/* On a phone the window fills the screen and each row explains itself. */
+@container (max-width: 620px) {
+  .window {
+    inset: 1.5cqh 2.5cqw calc(var(--task) + 1.5cqh);
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .ready :is(.preview, .status) {
+    display: none;
+  }
+  .ready #projects ul {
+    padding: 0.2em;
+  }
+  .ready #projects a {
+    padding: 0.25em 0.6em;
+    font-size: max(15px, 1.12em);
+    line-height: 1.25;
+  }
+  /* Nothing is picked until a finger or the keyboard gets there. */
+  .ready #projects a.selected:not(:active, :focus-visible) {
+    background: none;
+    color: var(--ink);
+  }
+  .ready #projects a canvas {
+    grid-row: 1 / 3;
+    width: 34px;
+    height: 34px;
+  }
+  .ready #projects .name {
+    align-self: end;
+  }
+  .ready #projects .what {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+    align-self: start;
+    font-weight: 400;
+    font-size: 0.86em;
+  }
 }
 dialog[data-view="about"] {
   font:
@@ -331,20 +568,12 @@ body:not(.ready) dialog[data-view="about"] {
   color: #863426;
   text-decoration: underline;
 }
-.social {
-  display: flex;
-  gap: 1em;
-  flex-wrap: wrap;
-}
 @media (max-width: 700px) {
   dialog {
     font-size: clamp(14px, 4vw, 19px);
   }
   dialog[data-view="about"] {
     font-size: clamp(21px, 5.7vw, 27px);
-  }
-  #projects a {
-    min-height: 44px;
   }
 }
 dialog[data-view="stats"] {
@@ -428,7 +657,7 @@ dialog[data-view="stats"] {
 }
 /* Ink lives on the mesh. Keep the DOM for focus, link targets and scrolling. */
 .ready dialog[data-view="about"] {
-  container-type: inline-size;
+  container-type: size;
 }
 .ready dialog[data-view="about"] :is(.bar, #about) {
   opacity: 0;
@@ -441,6 +670,8 @@ dialog[data-view="stats"] {
   top: 0;
 }
 .ready [data-view="about"] #close {
+  padding: 0 0.7em 0 0.9em;
+  font: 600 clamp(19px, min(5cqw, 3.6vh), 32px) Caveat, cursive;
   line-height: var(--rule);
   padding-bottom: max(0px, 44px - var(--rule));
 }
@@ -455,8 +686,57 @@ dialog[data-view="stats"] {
   font-size: 1.28em;
   line-height: var(--rule);
 }
+.photo {
+  display: block;
+  width: min(100%, 240px);
+}
+/* Two polaroids are laid over these boxes, below the writing. */
+.ready #about .page:first-child {
+  display: flex;
+  flex-direction: column;
+  height: 100cqh;
+}
+.ready #about .photos {
+  --photo: min(25cqw, 31cqh);
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: calc(var(--photo) * 1.8);
+  height: calc(var(--photo) * 1.5);
+  margin: auto 0 2cqh;
+}
+/* The second lies over a corner of the first. */
+.ready #about .photo {
+  position: absolute;
+  width: var(--photo);
+  height: calc(var(--photo) * 1.18);
+}
+.ready #about .photo:last-child {
+  right: 0;
+  bottom: 0;
+}
+/* Each link is a sticky note. The mesh is laid over the box given here. */
 .ready #about .links {
-  padding-top: calc(2 * var(--rule));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  height: 100cqh;
+  padding-top: 48px;
+}
+.ready #about .note {
+  --note: min(35cqw, 27.5cqh);
+  flex: none;
+  width: var(--note);
+  height: var(--note);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.ready #about .note:nth-child(even) {
+  align-self: flex-end;
+}
+.ready #about .note:nth-child(3) {
+  margin-left: 6%;
 }
 .ready #about p {
   margin: 0;
@@ -469,13 +749,6 @@ dialog[data-view="stats"] {
 .ready #about :is(button, a) {
   line-height: var(--rule);
   padding-bottom: var(--rule);
-}
-.ready #about .social {
-  column-gap: 0.55em;
-  row-gap: calc(2 * var(--rule) - max(44px, var(--rule)));
-}
-.ready #about .social a {
-  padding-bottom: max(0px, 44px - var(--rule));
 }
 @media (max-height: 420px) {
   .ready dialog[data-view="about"] :is(.bar, #about) {

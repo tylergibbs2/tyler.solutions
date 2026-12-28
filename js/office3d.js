@@ -1,5 +1,8 @@
 import { buildRiver } from "./river.js?v=12";
 import { buildClassics } from "./skyline.js?v=1";
+import {
+  paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
+} from "./notebook.js?v=5";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
 import * as T from "./three/three.module.min.js";
@@ -1148,10 +1151,6 @@ for (const side of [-1, 1]) {
   for (let j = 0; j < 5; j++)
     box(taxi, rail, 1 + j * 0.2, 0.5, side * 0.36, 0.024, 0.17, 0.024);
 }
-const wake = new T.InstancedMesh(cube, rail, 40);
-wake.frustumCulled = false;
-taxi.add(wake);
-const foam = new T.Matrix4();
 // Isolate the boat's materials from the shared rails and city lights.
 const taxiMaterials = new Map();
 for (const part of taxi.children) {
@@ -1166,6 +1165,13 @@ for (const part of taxi.children) {
   part.material = taxiMaterials.get(source);
 }
 merge(taxi);
+// Foam stays where the boat left it, spreading and thinning out behind.
+const wake = new T.InstancedMesh(cube, new T.MeshBasicMaterial({
+  color: 0xeaf6ff, transparent: true, opacity: 0.72, depthWrite: false, clippingPlanes: [aboveDeck],
+}), 150);
+wake.frustumCulled = wake.visible = false;
+city.add(wake);
+const foam = new T.Object3D();
 const river = buildRiver({
   T,
   city,
@@ -1995,7 +2001,16 @@ for (const side of [-1, 1]) {
       0.002,
     );
 }
-box(journal, 0xbf302e, -0.185, 0.032, 0.601, 0.056, 0.009, 0.145);
+// A plain ribbon marks the place, folded over the edge of the cover.
+{
+  const path = [[0.5, 0.074, 0], [0.59, 0.07, 0], [0.606, -0.044, 0.004], [0.79, -0.047, 0.035]];
+  const ribbon = new T.BufferGeometry();
+  ribbon.setAttribute("position", new T.Float32BufferAttribute(path.flatMap(([z, y, drift]) =>
+    [-0.128 - drift, y, z, -0.072 - drift, y, z]), 3));
+  ribbon.setIndex([0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5, 4, 6, 5, 5, 6, 7]);
+  ribbon.computeVertexNormals();
+  mesh(journal, ribbon, 0xa3222c, 0, 0, 0);
+}
 const paper = texture(
   1024,
   768,
@@ -2022,40 +2037,20 @@ const paper = texture(
 paper.map.anisotropy = 8;
 const journalPage = panel(journal, paper, 0, 0.101, 0, 1.47, 1.13);
 journalPage.rotation.x = -Math.PI / 2;
-new FontFace("Notebook", "url(fonts/caveat.ttf)").load().then((font) => {
-  document.fonts.add(font);
-  const c = paper.map.image.getContext("2d");
-  c.fillStyle = "#28384a";
-  c.font = "125px Notebook";
-  c.fillText("About me", 29, 199, 426);
-  c.font = "80px Notebook";
-  c.fillText("Tyler Gibbs", 548, 199, 390);
-  c.font = "64px Notebook";
-  c.fillText("Chicago, IL", 564, 285);
-  c.strokeStyle = "#31455e";
-  c.lineWidth = 6;
-  c.beginPath();
-  c.moveTo(49, 223);
-  c.lineTo(438, 208);
-  c.stroke();
-  for (const [x, w, h] of [
-    [55, 57, 109],
-    [115, 46, 195],
-    [162, 53, 326],
-    [215, 31, 265],
-    [246, 48, 179],
-    [300, 44, 75],
-    [344, 83, 163],
-  ]) {
-    c.strokeRect(x, 615 - h, w, h);
-    for (let y = 637 - h; y < 604; y += 24)
-      for (let n = x + 9; n < x + w - 7; n += 15) c.fillRect(n, y, 6, 10);
-  }
-  c.fillRect(168, 230, 5, 61);
-  c.fillRect(206, 226, 5, 65);
-  c.font = "89px Notebook";
-  c.fillText("→", 557, 595);
-  paper.map.needsUpdate = true;
+Promise.allSettled([
+  new FontFace("Notebook", "url(fonts/caveat.ttf)").load(),
+  ...["coyote", "mouse"].map((name) => {
+    const image = new Image();
+    image.src = "projects/sim/img/" + name + ".png";
+    return image.decode().then(() => image);
+  }),
+]).then(([font, ...faces]) => {
+  if (font.value) document.fonts.add(font.value);
+  const hand = font.value ? "Notebook" : "cursive";
+  paintPage(paper.map.image.getContext("2d"), hand);
+  paintScraps(scrapArt.map.image.getContext("2d"), hand, faces.map(({ value }) => value));
+  paintNotes(noteArt.map.image.getContext("2d"), hand);
+  paper.map.needsUpdate = scrapArt.map.needsUpdate = noteArt.map.needsUpdate = true;
   requestDraw();
 });
 const penNudge = group(journal);
@@ -2218,7 +2213,7 @@ for (const button of document.querySelectorAll(".secret"))
     if (active.has(key)) return;
     // A reduced-motion call shows the boat in the channel. Resume from there.
     const still = key === "river" && document.body.classList.contains("paused");
-    active.set(key, still ? elapsed - 10.8 : elapsed);
+    active.set(key, still ? elapsed - taxiStill : elapsed);
     requestDraw();
   };
 // Objects that open respond a little to the pointer or keyboard focus.
@@ -2334,7 +2329,7 @@ const actionDuration = { projects: 1120, about: 1120, stats: 1210 };
 const projectRows = [...dialog.querySelectorAll("#projects li")];
 let lastCommand = "";
 function terminal(t) {
-  const command = "cd projects";
+  const command = "open projects";
   const typed =
     t < 0.14
       ? "projects/".slice(0, Math.ceil(9 * (1 - t / 0.14)))
@@ -2347,9 +2342,12 @@ function terminal(t) {
     displayScreen(screen.name, t === 0 ? "" : typed, scroll);
   }
   dialog.style.visibility = t >= 0.69 ? "visible" : "hidden";
-  const lines = Math.floor(smooth(t, 0.69, 1) * (projectRows.length + 1));
+  // The desktop opens out from a line across the middle of the tube.
+  const shut = 50 * (1 - smooth(t, 0.69, 0.82));
+  dialog.style.clipPath = shut ? "inset(" + shut + "% 0)" : "";
+  const lines = Math.floor(smooth(t, 0.8, 1) * (projectRows.length + 1));
   projectRows.forEach(
-    (row, i) => (row.style.visibility = t >= 0.69 && i < lines ? "" : "hidden"),
+    (row, i) => (row.style.visibility = i < lines ? "" : "hidden"),
   );
 }
 
@@ -2396,7 +2394,213 @@ const reversePaper = ruled.clone();
 reversePaper.side = T.BackSide;
 const back = mesh(journal, sheetGeometry, reversePaper, 0, 0.104, 0);
 front.frustumCulled = back.frustumCulled = false;
+// The scraps are little sheets of their own. Each vertex keeps its place on the
+// page and its height above it, so they bend and travel with the page. A few
+// flat facets are enough for the fold.
+const folds = [0, 0.42, 0.74, 1];
+const foldHeight = [0, 0, 0.36, 1];
+const scrapArt = texture(1024, 512, () => {}, true);
+scrapArt.alphaTest = 0.5;
+scrapArt.flatShading = true;
+scrapArt.map.magFilter = T.LinearFilter;
+scrapArt.map.anisotropy = 8;
+const scrapSheet = new T.BufferGeometry();
+const onPage = [];
+{
+  const uvs = [], index = [], steps = 4;
+  for (const { x, z, w, h, turn, lift, raise = 0, art } of scraps) {
+    const first = onPage.length;
+    for (let j = 0; j < folds.length; j++)
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps, v = folds[j];
+        const a = (u - 0.5) * w, b = (v - 0.5) * h;
+        // Held down along the top. One corner has come up further than the other.
+        const curl = foldHeight[j] * lift * (0.55 + 0.9 * u);
+        onPage.push([x + a * Math.cos(turn) - b * Math.sin(turn),
+          z + a * Math.sin(turn) + b * Math.cos(turn), 0.004 + raise + curl]);
+        uvs.push((art[0] + u * art[2]) / 1024, 1 - (art[1] + v * art[3]) / 512);
+        if (i < steps && j < folds.length - 1) {
+          const k = first + j * (steps + 1) + i;
+          index.push(k, k + steps + 1, k + 1, k + 1, k + steps + 1, k + steps + 2);
+        }
+      }
+  }
+  scrapSheet.setAttribute("position", new T.BufferAttribute(new Float32Array(onPage.length * 3), 3));
+  scrapSheet.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
+  scrapSheet.setIndex(index);
+}
+const loose = mesh(journal, scrapSheet, scrapArt, 0, 0.104, 0);
+loose.frustumCulled = false;
+function layScraps(bend) {
+  const { position } = scrapSheet.attributes;
+  onPage.forEach(([across, down, height], i) => {
+    const at = Math.min(segments - 0.001, Math.max(0, (across / leafWidth) * segments));
+    const [x, y, angle] = bend[Math.floor(at)], [nextX, nextY] = bend[Math.floor(at) + 1];
+    const part = at % 1;
+    position.setXYZ(i, x + (nextX - x) * part - Math.sin(angle) * height,
+      y + (nextY - y) * part + Math.cos(angle) * height, down);
+  });
+  position.needsUpdate = true;
+}
+layScraps(Array.from({ length: segments + 1 }, (_, i) => [(i * leafWidth) / segments, 0, 0]));
 leftPage.visible = rightPage.visible = front.visible = back.visible = false;
+// The links on the page beneath are sticky notes, each laid over its element.
+const noteArt = texture(1536, 512, () => {}, true);
+noteArt.flatShading = true;
+// The page beneath is always bright enough to read, so the notes keep up with it.
+noteArt.emissiveMap = noteArt.map;
+noteArt.emissive.set(0xffffff);
+noteArt.map.magFilter = T.LinearFilter;
+noteArt.map.anisotropy = 8;
+const notes = [...dialog.querySelectorAll("#about .note")].map((link, i) => ({
+  link, turn: [-0.055, 0.05, -0.03][i], x: 0, z: 0, w: 0.3, h: 0.3, lift: 0.03, raised: 0,
+}));
+const noteSheet = new T.BufferGeometry();
+{
+  const uvs = [], index = [];
+  notes.forEach((_, n) => folds.forEach((v, j) => {
+    for (let i = 0; i < 3; i++) {
+      const at = uvs.length / 2;
+      uvs.push((n + i / 2) / notes.length, 1 - v);
+      if (i < 2 && j < folds.length - 1)
+        index.push(at, at + 3, at + 1, at + 1, at + 3, at + 4);
+    }
+  }));
+  noteSheet.setAttribute("position",
+    new T.BufferAttribute(new Float32Array(notes.length * folds.length * 9), 3));
+  noteSheet.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
+  noteSheet.setIndex(index);
+}
+const noteMesh = mesh(journal, noteSheet, noteArt, 0, 0.1025, 0);
+noteMesh.frustumCulled = noteMesh.visible = false;
+// open springs the notes up as the page above lifts off them. Returns whether
+// any are still moving, as they do when the pointer comes or goes.
+let noteOpen = 0;
+function layNotes(settle = false) {
+  const { position } = noteSheet.attributes;
+  let k = 0, moving = false;
+  for (const note of notes) {
+    const { link, x, z, w, h, turn, lift } = note;
+    const goal = link.matches(":hover, :focus-visible") ? 1 : 0;
+    note.raised = settle || Math.abs(goal - note.raised) < 0.02
+      ? goal : note.raised + (goal - note.raised) * 0.22;
+    moving ||= note.raised !== goal;
+    folds.forEach((v, j) => {
+      for (let i = 0; i < 3; i++) {
+        const u = i / 2;
+        const a = (u - 0.5) * w, b = (v - 0.5) * h;
+        const curl = foldHeight[j] * (0.6 + 0.8 * u) * (lift + 0.05 * note.raised);
+        position.setXYZ(k++, x + a * Math.cos(turn) - b * Math.sin(turn),
+          curl * noteOpen, z + a * Math.sin(turn) + b * Math.cos(turn));
+      }
+    });
+  }
+  position.needsUpdate = true;
+  return moving;
+}
+// Opposite are two polaroids, different ones each time the notebook opens. They
+// are stuck to the back of the turning page, so they swing over with it.
+const photoCount = 7;
+const photoArt = texture(1024, 604, () => {}, true);
+photoArt.flatShading = true;
+photoArt.map.magFilter = T.LinearFilter;
+photoArt.map.anisotropy = 8;
+photoArt.emissiveMap = photoArt.map;
+photoArt.emissive.set(0xffffff);
+const polaroids = [...dialog.querySelectorAll(".photo")].map((link, i) => ({
+  link, turn: [-0.09, 0.075][i], x: -0.4, z: 0.2, w: 0.27, h: 0.32, lift: [0.012, 0.026][i],
+  // The one on top rests clear of the one beneath.
+  raise: 0.004 + i * 0.02,
+}));
+const photoSheet = new T.BufferGeometry();
+{
+  const uvs = [], index = [];
+  polaroids.forEach((_, slot) => folds.forEach((v, j) => {
+    for (let i = 0; i < 5; i++) {
+      const at = uvs.length / 2;
+      uvs.push((slot + i / 4) / 2, 1 - v);
+      if (i < 4 && j < folds.length - 1)
+        index.push(at, at + 5, at + 1, at + 1, at + 5, at + 6);
+    }
+  }));
+  photoSheet.setAttribute("position", new T.BufferAttribute(new Float32Array(uvs.length * 1.5), 3));
+  photoSheet.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
+  photoSheet.setIndex(index);
+}
+const photoMesh = mesh(journal, photoSheet, photoArt, 0, 0.104, 0);
+photoMesh.frustumCulled = photoMesh.visible = false;
+function layPhoto(bend) {
+  const { position } = photoSheet.attributes;
+  let k = 0;
+  for (const { x, z, w, h, turn, lift, raise } of polaroids) folds.forEach((v, j) => {
+    for (let i = 0; i < 5; i++) {
+      const u = i / 4, a = (u - 0.5) * w, b = (v - 0.5) * h;
+      const across = -(x + a * Math.cos(turn) - b * Math.sin(turn));
+      const at = Math.min(segments - 0.001, Math.max(0, (across / leafWidth) * segments));
+      const [px, py, angle] = bend[Math.floor(at)], [nextX, nextY] = bend[Math.floor(at) + 1];
+      const part = at % 1;
+      // Off the back of the sheet, which faces up once it has turned.
+      const height = raise + foldHeight[j] * lift * (0.6 + 0.8 * u);
+      position.setXYZ(k++, px + (nextX - px) * part + Math.sin(angle) * height,
+        py + (nextY - py) * part - Math.cos(angle) * height,
+        z + a * Math.sin(turn) + b * Math.cos(turn));
+    }
+  });
+  position.needsUpdate = true;
+}
+// Go through every photo in a random order before any repeats. The next two are
+// fetched ahead, and the last two seen are remembered between visits.
+let photoQueue = [], recentPhotos = [], nextPhotos = null, shownPhotos = null;
+try {
+  recentPhotos = (localStorage.getItem("polaroids") || "").split(" ").map(Number);
+} catch {
+  // Without storage, a new visit may open on the same photos.
+}
+function fetchPhotos() {
+  const pair = [];
+  while (pair.length < polaroids.length) {
+    if (!photoQueue.length) {
+      photoQueue = Array.from({ length: photoCount }, (_, i) => i + 1);
+      for (let i = photoCount - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [photoQueue[i], photoQueue[j]] = [photoQueue[j], photoQueue[i]];
+      }
+      // Send any seen a moment ago to the back of the new round.
+      const fresh = (id) => !recentPhotos.includes(id) && !pair.some((photo) => photo.id === id);
+      photoQueue.sort((a, b) => fresh(a) - fresh(b));
+    }
+    const id = photoQueue.pop();
+    const image = new Image();
+    image.src = "img/polaroids/" + id + ".webp";
+    pair.push({ id, image, ready: image.decode().catch(() => {}) });
+  }
+  recentPhotos = pair.map(({ id }) => id);
+  return pair;
+}
+document.addEventListener("inspect", ({ detail }) => {
+  if (detail !== "about") return;
+  const pair = shownPhotos = nextPhotos ?? fetchPhotos();
+  pair.forEach(({ image, ready }, slot) => {
+    const develop = (photo) => {
+      paintPolaroid(photoArt.map.image.getContext("2d"), photo, slot);
+      photoArt.map.needsUpdate = true;
+      requestDraw();
+    };
+    if (image.complete && image.naturalWidth) develop(image);
+    else {
+      develop(null);
+      ready.then(() => shownPhotos === pair && image.naturalWidth && develop(image));
+    }
+    polaroids[slot].link.src = image.src;
+  });
+  try {
+    localStorage.setItem("polaroids", pair.map(({ id }) => id).join(" "));
+  } catch {
+    // They still change during this visit.
+  }
+  nextPhotos = fetchPhotos();
+});
+document.addEventListener("sceneready", () => (nextPhotos ??= fetchPhotos()));
 // The DOM lays out the accessible links. Both halves of the spread sample
 // the same printed texture throughout the turn and at rest.
 const ink = texture(1536, 1180, () => {});
@@ -2443,13 +2647,31 @@ function printPages() {
   c.fillStyle = "#ac956c68";
   for (let y = baseline + first * pitch; y < pageTop + height; y += pitch)
     c.fillRect((innerWidth - width) / 2, y, width, Math.max(1, pitch * 0.045));
+  // Put the notes where the links are, with their shadows on the page.
+  for (const note of [...notes, ...polaroids]) {
+    const r = note.link.getBoundingClientRect();
+    note.x = ((r.left + r.width / 2 - innerWidth / 2) / width) * 1.47;
+    note.z = ((r.top + r.height / 2 - innerHeight / 2) / height) * 1.13;
+    note.w = (r.width / width) * 1.47;
+    note.h = (r.height / height) * 1.13;
+    c.save();
+    c.resetTransform();
+    shadeUnder(c, note, [canvas.width / 2, canvas.height / 2],
+      [canvas.width / 1.47, canvas.height / 1.13]);
+    c.restore();
+  }
+  layNotes();
+  const back = closeButton.getBoundingClientRect();
+  paintTab(c, back.left, Math.min(innerWidth, (innerWidth + width) / 2),
+    back.top + back.height * 0.08, Math.min(back.height * 0.84, pitch * 1.15),
+    closeButton.matches(":focus-visible"));
   c.beginPath();
   c.rect(bounds.x, bounds.y, bounds.width, bounds.height);
   c.clip();
   const range = document.createRange();
   const walker = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent.trim() || node.parentElement.closest("[hidden]"))
+    if (!node.textContent.trim() || node.parentElement.closest("[hidden], .note"))
       continue;
     const style = getComputedStyle(node.parentElement);
     c.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
@@ -2466,8 +2688,15 @@ function printPages() {
     }
   }
   const focused = dialog.querySelector(":focus-visible");
-  if (focused) {
+  if (focused && focused !== closeButton) {
     const box = focused.getBoundingClientRect();
+    if (focused.matches(".note")) {
+      // Clear of the note, which would cover it.
+      box.x -= 7;
+      box.y -= 7;
+      box.width += 14;
+      box.height += 14;
+    }
     c.strokeStyle = "#863426";
     c.lineWidth = 2;
     c.strokeRect(box.x + 1, box.y + 1, box.width - 2, box.height - 2);
@@ -2496,6 +2725,10 @@ function turnPage(t) {
   const p = smooth(t, 0, 1);
   journalPage.visible = p === 0;
   leftPage.visible = rightPage.visible = front.visible = back.visible = p > 0;
+  loose.visible = p < 1;
+  noteMesh.visible = p > 0;
+  noteOpen = smooth(p, 0.04, 0.5);
+  const bend = [];
   let x = 0,
     y = 0;
   const pos = sheetGeometry.attributes.position;
@@ -2506,15 +2739,24 @@ function turnPage(t) {
         0.73 * Math.sin(p * Math.PI) * (1 - (2 * (i - 0.5)) / segments);
       x += (leafWidth / segments) * Math.cos(angle);
       y += (leafWidth / segments) * Math.sin(angle);
+      bend[i - 1].push(angle);
     }
+    bend.push([x, y]);
     pos.setXYZ(i, x, y, -0.565);
     pos.setXYZ(i + segments + 1, x, y, 0.565);
   }
   pos.needsUpdate = true;
   sheetGeometry.computeVertexNormals();
+  layScraps(bend);
+  photoMesh.visible = p > 0.2;
+  if (p > 0 && !inkReady) printPages();
+  layPhoto(bend);
   reversePaper.color.setScalar(1 - 0.48 * Math.sin(Math.PI * p));
   const turning = p > 0;
   if (turning && !inkReady) printPages();
+  if (turning) layNotes();
+  photoArt.emissiveIntensity = noteArt.emissiveIntensity = 0.12 + 0.5 * weather.exterior.night +
+    0.25 * (1 - weather.exterior.day - weather.exterior.night);
   rightPage.material = turning ? ink : ruled;
   reversePaper.map = turning ? leftInk : ruled.map;
   dialog.style.visibility = p === 1 ? "visible" : "hidden";
@@ -2663,6 +2905,10 @@ function destination(id) {
     Math.min(innerWidth * 0.92, ((innerHeight * width) / visibleH) * 0.87) +
     "px";
   dialog.style.height = ((innerHeight * height) / visibleH) * 0.9 + "px";
+  if (id === "projects") {
+    dialog.style.width = Math.min(innerWidth, (innerHeight * width) / visibleH) + "px";
+    dialog.style.height = (innerHeight * height) / visibleH + "px";
+  }
   if (id === "stats") {
     dialog.style.width =
       ((innerHeight * width) / visibleH) * (portraitCard ? 0.902 : 0.934) +
@@ -3128,7 +3374,8 @@ function frame(now) {
     document.querySelector("#boot")?.remove();
     document.dispatchEvent(new Event("sceneready"));
   }
-  if (!resting) requestDraw();
+  const lifting = flight?.id === "about" && noteOpen > 0 && layNotes(paused);
+  if (!resting || lifting) requestDraw();
 }
 
 const towerEntries = Object.entries(towers);
@@ -3142,7 +3389,7 @@ function drawExterior(paused) {
   }
   const age = active.has("river") ? elapsed - active.get("river") : -1;
   if (age >= taxiTime) active.delete("river");
-  taxi.visible = age >= 0 && age < taxiTime;
+  taxi.visible = wake.visible = age >= 0 && age < taxiTime;
   if (taxi.visible) updateTaxi(age);
 
   // On a clear day there is nothing to draw, so leave the canvas alone.
@@ -3152,31 +3399,67 @@ function drawExterior(paused) {
     painted = weather.falling;
   }
 }
-const taxiTime = 18.1;
+// The trip, worked out ahead at 20 steps a second: throttled back beneath the
+// bridge, then opening up once it is clear.
+const taxiStep = 0.05;
+const trip = [];
+for (let z = -18.5; z < 22.5;) {
+  trip.push(z);
+  const slow = smooth(z, -17, -10) * (1 - smooth(z, 0.5, 8));
+  z += taxiStep * (2.9 - 1.35 * slow);
+}
+const taxiTime = (trip.length - 1) * taxiStep;
+const taxiStill = trip.findIndex((z) => z > 6) * taxiStep;
+// Where the boat is, and which way it points, at any moment of the trip.
+function taxiAt(age) {
+  const at = Math.max(0, Math.min(trip.length - 1.001, age / taxiStep));
+  const from = trip[Math.floor(at)];
+  const z = from + (trip[Math.floor(at) + 1] - from) * (at % 1);
+  const across = (z) => {
+    const p = (z + 5) / 27;
+    // Work down the channel in easy curves, toward the gap beside the monitor.
+    const weave = 0.62 * Math.sin(z * 0.34 + 0.6) * smooth(z, -6, 3);
+    return home.aspect < 1.05
+      ? home.aspect * (3.5 + p - 3 * p ** 2) + 0.5 * weave
+      : -0.65 + 6 * p - 2 * p ** 2 + weave;
+  };
+  const x = across(z);
+  return { x, z, heading: Math.atan2(across(z + 0.4) - across(z - 0.4), 0.8) };
+}
 function updateTaxi(age) {
-  // Start out of sight beyond the bridge, pass beneath it, then arc toward the
-  // gap beside the monitor.
-  const z = -18.5 + 2.25 * Math.max(0, age);
-  const taxiProgress = (z + 5) / 27;
-  const portrait = home.aspect < 1.05;
-  const x = portrait
-    ? home.aspect * (3.5 + taxiProgress - 3 * taxiProgress ** 2)
-    : -0.65 + 6 * taxiProgress - 2 * taxiProgress ** 2;
-  const dx = portrait
-    ? home.aspect * (1 - 6 * taxiProgress)
-    : 6 - 4 * taxiProgress;
-  taxi.position.set(x, -1.1, z);
-  taxi.rotation.y = -Math.atan2(27, dx);
-  taxi.rotation.z = 0.023 * Math.sin(elapsed * 3);
+  const { x, z, heading } = taxiAt(age);
+  const speed = (taxiAt(age + 0.2).z - taxiAt(age - 0.2).z) / 0.4;
+  const push = (taxiAt(age + 0.7).z - 2 * z + taxiAt(age - 0.7).z) / 0.49;
+  const turning = (taxiAt(age + 0.5).heading - taxiAt(age - 0.5).heading);
+  // Sit in the water and ride the chop, lean into the turns, and lift the bow
+  // when the throttle opens.
+  taxi.position.set(x, -1.17 + 0.03 * Math.sin(elapsed * 1.7) + 0.018 * Math.sin(elapsed * 2.9 + 1), z);
+  taxi.rotation.set(
+    0.035 * Math.sin(elapsed * 1.3) - 0.32 * turning,
+    heading - Math.PI / 2,
+    0.022 * Math.sin(elapsed * 2.1 + 0.7) + 0.05 * push + 0.008 * speed,
+    "YXZ",
+  );
+  // Two arms open out from the bow and a line of churn follows the propeller.
+  const every = 0.085, newest = Math.floor(age / every);
   for (let i = 0; i < wake.count; i++) {
-    const t = (elapsed + i * 0.29) % 1;
-    foam.makeScale(0.3 * (1 - t), 0.01, 0.05);
-    foam.setPosition(
-      -1.5 - t * 2.25,
-      -0.035,
-      Math.sin(i * 37) * (0.25 + t * 0.6),
-    );
-    wake.setMatrixAt(i, foam);
+    const arm = i % 3 - 1;
+    const birth = (newest - Math.floor(i / 3)) * every;
+    const old = age - birth;
+    const from = taxiAt(birth);
+    // A roll that belongs to this fleck for as long as it lasts.
+    const noise = Math.sin((newest - Math.floor(i / 3)) * 127.1 + arm * 311.7) * 43758.5453;
+    const chance = noise - Math.floor(noise);
+    const life = 1 - old / (every * wake.count / 3);
+    const along = arm ? 0.9 - 0.5 * chance : -1.75 - 0.4 * chance;
+    const out = arm ? arm * (0.62 + 0.34 * old) + 0.5 * (chance - 0.5) : 1.3 * (chance - 0.5) * (0.6 + 0.4 * old);
+    const sin = Math.sin(from.heading), cos = Math.cos(from.heading);
+    foam.position.set(from.x + along * sin + out * cos, -1.13, from.z + along * cos - out * sin);
+    foam.rotation.y = from.heading - arm * 0.3;
+    const size = birth < 0 ? 0 : life ** 0.7 * (0.55 + 0.45 * chance) * Math.min(1, speed / 2.6);
+    foam.scale.set((arm ? 0.2 : 0.34) * size, 0.004, (arm ? 0.62 : 0.4) * size);
+    foam.updateMatrix();
+    wake.setMatrixAt(i, foam.matrix);
   }
   wake.instanceMatrix.needsUpdate = true;
 }
