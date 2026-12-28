@@ -4,7 +4,7 @@
 // other.
 
 // Gather flat-shaded pieces into one mesh, with their colors in the vertices.
-function gather(T, material) {
+export function gather(T, material) {
   const corners = [], tones = [], tint = new T.Color();
   return {
     add(geometry, color, x = 0, y = 0, z = 0, turn = [0, 0, 0], scale = [1, 1, 1]) {
@@ -271,16 +271,19 @@ export function buildFireworks({ T, city, chance }) {
     [0xffd77a, 0xfff3cf], [0xff6a5e, 0xffc27a], [0x7cc8ff, 0xe8f6ff],
     [0x8fe88f, 0xfff0b0], [0xd99aff, 0xffd0ee], [0xffb547, 0xff7a4a],
   ].map((pair) => pair.map((color) => new T.Color(color)));
+  const redGold = [[0xff4a3a, 0xffc27a], [0xffd36a, 0xfff3cf], [0xff6a3a, 0xffe08a]]
+    .map((pair) => pair.map((color) => new T.Color(color)));
   const flag = [[0xff5a50, 0xffb0a0], [0xf4f4ff, 0xffffff], [0x5f8dff, 0xc4d8ff]]
     .map((pair) => pair.map((color) => new T.Color(color)));
   const at = new T.Matrix4(), tint = new T.Color();
   let shells = [], wait = 1, left = 0;
-  function launch(july) {
+  function launch(style) {
+    const own = { july: flag, lunar: redGold }[style];
     // Some hang and droop like a willow, and the rest open round.
     const willow = chance() < 0.25;
     shells.push({
       age: 0, willow, x: chance() * 2 - 1, high: chance(), size: (willow ? 7.5 : 6) * (0.75 + 0.5 * chance()),
-      palette: july ? flag[Math.floor(chance() * 3)]
+      palette: own ? own[Math.floor(chance() * 3)]
         : willow ? palettes[0] : palettes[Math.floor(chance() * palettes.length)],
       last: willow ? 3.2 : 2.3, turn: chance() * 6,
     });
@@ -291,16 +294,16 @@ export function buildFireworks({ T, city, chance }) {
       left = 12;
       wait = 0;
     },
-    // on after dark, and midnight for the half hour that hardly stops. In July
-    // they are red, white and blue.
-    update(dt, still, on, midnight, half, july) {
+    // on after dark, and midnight for the half hour that hardly stops. They
+    // are red, white and blue in July, and red and gold for the lunar new year.
+    update(dt, still, on, midnight, half, style) {
       if (!still) {
         wait -= dt;
         if (wait < 0 && (on || left > 0)) {
           // A few go up together, then a short breath before the next.
           if (left <= 0) left = 3 + Math.floor(chance() * 4);
           left--;
-          if (shells.length < most) launch(july);
+          if (shells.length < most) launch(style);
           wait = midnight ? 0.25 + 0.5 * chance() : left > 0 ? 0.4 + 0.9 * chance() : 2 + 4 * chance();
         }
         for (const shell of shells) shell.age += dt;
@@ -596,4 +599,188 @@ export function buildCake({ T }) {
       });
     },
   };
+}
+
+// ---------- May the 4th
+// A sword of light on a stand in place of the lamp. It comes on in a different
+// color each time.
+export function buildSword({ T }) {
+  const o = new T.Group();
+  const parts = gather(T, painted(T));
+  parts.add(new T.CylinderGeometry(0.3, 0.36, 0.08, 8), 0x2c2a38, 0, 0.04, 0);
+  parts.add(new T.CylinderGeometry(0.16, 0.24, 0.07, 8), 0x3b3949, 0, 0.115, 0);
+  parts.add(new T.CylinderGeometry(0.075, 0.075, 0.1, 8), 0x1d1b26, 0, 0.19, 0);
+  parts.add(new T.CylinderGeometry(0.058, 0.058, 0.5, 8), 0xa9aebb, 0, 0.47, 0);
+  for (let i = 0; i < 4; i++) parts.add(new T.CylinderGeometry(0.067, 0.067, 0.03, 8), 0x24222d, 0, 0.29 + i * 0.05, 0);
+  parts.add(new T.CylinderGeometry(0.072, 0.06, 0.05, 8), 0xd0a34a, 0, 0.53, 0);
+  parts.add(new T.BoxGeometry(0.035, 0.06, 0.03), 0xc23b34, 0, 0.61, 0.062);
+  parts.add(new T.CylinderGeometry(0.075, 0.062, 0.07, 8), 0x7d8292, 0, 0.7, 0);
+  parts.add(new T.CylinderGeometry(0.045, 0.045, 0.012, 8), 0x15131c, 0, 0.738, 0);
+  const hilt = parts.mesh();
+  hilt.castShadow = true;
+  o.add(hilt);
+  const long = 1.28, tip = 0.08;
+  // The blade grows from the hilt, so it is drawn from its foot up.
+  const blade = (r, cap) => {
+    const g = gather(T, new T.MeshBasicMaterial({ color: 0xffffff }));
+    g.add(new T.CylinderGeometry(r, r, long, 8, 1, true), 0xffffff, 0, long / 2, 0);
+    g.add(new T.ConeGeometry(r, cap, 8, 1, true), 0xffffff, 0, long + cap / 2, 0);
+    const mesh = g.mesh();
+    mesh.position.y = 0.735;
+    o.add(mesh);
+    return mesh;
+  };
+  const core = blade(0.03, tip);
+  const halos = [[0.056, 0.42], [0.098, 0.16]].map(([r, opacity]) => {
+    const halo = blade(r, tip + r);
+    Object.assign(halo.material, { transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending });
+    return halo;
+  });
+  const colors = [[0x4aa3ff, 0xdff0ff], [0x4be06a, 0xe6ffe6], [0xb06bff, 0xf3e6ff], [0xff4a4a, 0xffe6e0]];
+  let turn = -1, was = false, since = -9;
+  const sword = {
+    object: o, name: "Laser sword", glow: colors[0][0], bulb: [0, 1.3, 0.1], power: 1,
+    size: [0.75, 2], middle: 1.05,
+    light(lit, time, still) {
+      if (lit !== was) {
+        was = lit;
+        since = time;
+        if (lit) {
+          turn = (turn + 1) % colors.length;
+          const [glow, white] = colors[turn];
+          sword.glow = glow;
+          core.material.color.set(white);
+          for (const { material } of halos) material.color.set(glow);
+        }
+      }
+      const t = still ? 1 : Math.min(1, Math.max(0, (time - since) / (lit ? 0.32 : 0.24)));
+      const out = lit ? 1 - (1 - t) ** 2 : 1 - t * t;
+      for (const mesh of [core, ...halos]) {
+        mesh.visible = out > 0.01;
+        mesh.scale.y = Math.max(0.01, out);
+      }
+      const hum = 1 + 0.05 * Math.sin(time * 31) + 0.04 * Math.sin(time * 17);
+      halos[1].material.opacity = 0.16 * hum;
+      return out * hum;
+    },
+  };
+  return sword;
+}
+
+// Something large and wedge-shaped goes by in front of the moon now and then.
+export function buildShip({ T, city, chance, moonAt }) {
+  // Flat facets in pixels, near enough, with the bow to the left.
+  const facets = [
+    [0x5d5b83, [14, 5], [30, 8], [30, 15], [17, 15]],
+    [0x7a789f, [13, 15], [33, 15], [33, 19], [15, 19]],
+    [0x716f98, [-46, 0], [34, 9], [38, 3], [38, 1]],
+    [0x474569, [-46, 0], [38, 1], [36, -6], [8, -6]],
+    ...[[-14, 1.6], [-2, 2.6], [6, 1.8], [15, 3.6], [24, 2.4], [20, 11], [25, 12]]
+      .map(([x, y]) => [0xffdf9a, [x, y], [x + 1.6, y], [x + 1.6, y + 1.2], [x, y + 1.2]]),
+    ...[-4, -0.5, 3].map((y) => [0x8fd0ff, [36.5, y], [40.5, y], [40.5, y + 2.4], [36.5, y + 2.4]]),
+  ];
+  const corners = [], tones = [], tint = new T.Color();
+  for (const [color, first, ...rest] of facets)
+    for (let i = 1; i < rest.length; i++)
+      for (const [x, y] of [first, rest[i - 1], rest[i]]) {
+        corners.push(x, y, 0);
+        tint.set(color);
+        tones.push(tint.r, tint.g, tint.b);
+      }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(corners, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(tones, 3));
+  const o = new T.Mesh(geometry, new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide }));
+  o.frustumCulled = o.visible = false;
+  city.add(o);
+  const far = -78.5;
+  let age = -1, wait = 5;
+  return {
+    pass() {
+      if (age < 0) age = 0;
+    },
+    update(dt, still, on, half) {
+      if (!still) {
+        wait -= dt;
+        if (on && wait < 0 && age < 0) age = 0;
+        if (age >= 0) age += dt;
+      }
+      o.visible = age >= 0;
+      if (!o.visible) return;
+      const s = city.scale.x;
+      const px = 0.85 * (27 - far * s) / innerHeight / s * Math.max(1, innerHeight / 760);
+      const { x, y } = moonAt(far);
+      const from = half + 45 * px;
+      o.position.set(from - age * 26 * px, y - (from - age * 26 * px - x) * 0.03, far);
+      o.scale.setScalar(px);
+      if (o.position.x < -from) {
+        age = -1;
+        wait = 30 + 50 * chance();
+        o.visible = false;
+      }
+    },
+  };
+}
+
+// ---------- Lunar New Year
+// Red lanterns hung along the upper deck of the bridge, in one draw.
+export function buildLanterns({ T, city }) {
+  const parts = gather(T, painted(T));
+  const red = 0xd8261f, bright = 0xf0402a, gold = 0xe9b445;
+  parts.add(new T.CylinderGeometry(0.008, 0.008, 0.12, 4), 0x3a2420, 0, -0.06, 0);
+  parts.add(new T.CylinderGeometry(0.075, 0.075, 0.03, 8), gold, 0, -0.125, 0);
+  parts.add(new T.CylinderGeometry(0.09, 0.165, 0.075, 8), red, 0, -0.177, 0);
+  parts.add(new T.CylinderGeometry(0.165, 0.165, 0.09, 8), bright, 0, -0.26, 0);
+  parts.add(new T.CylinderGeometry(0.165, 0.09, 0.075, 8), red, 0, -0.342, 0);
+  parts.add(new T.CylinderGeometry(0.075, 0.075, 0.03, 8), gold, 0, -0.394, 0);
+  parts.add(new T.CylinderGeometry(0.012, 0.03, 0.12, 5), gold, 0, -0.465, 0);
+  const { geometry, material } = parts.mesh();
+  // They shine with their own color.
+  material.emissive.set(0xffffff);
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>",
+      "totalEmissiveRadiance *= vColor.rgb;");
+  };
+  const count = 33, spacing = 1.16;
+  const o = new T.InstancedMesh(geometry, material, count);
+  o.frustumCulled = false;
+  o.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  city.add(o);
+  const at = new T.Object3D();
+  return {
+    object: o,
+    update(time, night, wind) {
+      material.emissiveIntensity = 0.3 + 0.85 * night;
+      const { side } = wind.direction;
+      for (let i = 0; i < count; i++) {
+        const x = (i - (count - 1) / 2) * spacing;
+        at.position.set(x, 3.43, 1.2);
+        at.rotation.z = 0.035 * Math.sin(time * 1.4 + i * 1.9) +
+          0.5 * side * wind.at(time, x) * (1 + 0.25 * Math.sin(time * 6 + i));
+        at.updateMatrix();
+        o.setMatrixAt(i, at.matrix);
+      }
+      o.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+// Tangerines for luck, and a red envelope.
+export function buildTangerines({ T }) {
+  const parts = gather(T, painted(T));
+  const fruit = new T.IcosahedronGeometry(0.125, 1);
+  [[-0.12, 0.105, -0.05], [0.12, 0.105, -0.09], [0.01, 0.105, 0.12], [0.005, 0.285, -0.01]].forEach(([x, y, z], i) => {
+    parts.add(fruit, [0xe87a1e, 0xf08a28, 0xec8222, 0xf39230][i], x, y, z, [i, i * 2, 0], [1, 0.86, 1]);
+    if (i > 1) {
+      parts.add(new T.CylinderGeometry(0.01, 0.012, 0.04, 5), 0x6b5a30, x, y + 0.115, z);
+      parts.add(new T.OctahedronGeometry(0.06, 0), 0x3f8a45, x + 0.055, y + 0.12, z + 0.01, [0, 0.4 + i, 0.25], [1, 0.12, 0.45]);
+    }
+  });
+  const lie = [0, 0.5, 0];
+  parts.add(new T.BoxGeometry(0.26, 0.014, 0.4), 0xc9241f, 0.36, 0.009, 0.2, lie);
+  parts.add(new T.BoxGeometry(0.262, 0.004, 0.1), 0xa81a1a, 0.36 - 0.15 * Math.sin(0.5), 0.017, 0.2 - 0.15 * Math.cos(0.5), lie);
+  parts.add(new T.CylinderGeometry(0.06, 0.06, 0.005, 4), 0xe9b445, 0.37, 0.018, 0.225, [0, 0.5, 0]);
+  const o = new T.Group(), pile = parts.mesh();
+  pile.castShadow = true;
+  o.add(pile);
+  return { object: o, wide: 0.95 };
 }

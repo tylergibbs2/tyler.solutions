@@ -485,6 +485,12 @@ export function buildPigeon({ T, renderer, world, room, cam, shadow, ledge, busy
 
   let hat = null;
   return {
+    // Gone at once, when something else has the window.
+    vanish() {
+      state = "away";
+      bird.visible = shadow.visible = false;
+      wait = between(80, 260);
+    },
     // A tiny hat, for the day it comes in one. It won't be long either.
     wear(o) {
       if (hat) hat.visible = false;

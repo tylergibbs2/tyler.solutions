@@ -69,10 +69,13 @@ function build(cues, liveries) {
   function celebrate(name) {
     const day = days.find(([, key]) => key === name);
     const then = borrowed ? new Date() : weather.now, year = new Date().getFullYear();
-    borrowed = day?.[4] !== undefined;
-    if (day) then.setFullYear(year, day[2] - 1, typeof day[3] === "function" ? day[3](year) : day[3]);
+    borrowed = day?.[2] !== undefined;
+    if (day) {
+      const date = day[3] ? new Date(year, ...day[3]) : almanac.find(name, year);
+      then.setFullYear(year, date.getMonth(), date.getDate());
+    }
     weather.ask({ shift: day ? then - Date.now() : 0, season: null, mode: null });
-    if (borrowed) setHour(day[4]);
+    if (borrowed) setHour(day[2]);
   }
   function daytime() {
     dry();
@@ -113,16 +116,14 @@ function build(cues, liveries) {
     })));
   const coming = "Next train is on its way";
 
-  // The date of, say, the second Sunday in a month.
-  const nth = (month, weekday, n) => (year) =>
-    1 + (weekday - new Date(year, month - 1, 1).getDay() + 7) % 7 + 7 * (n - 1);
-  // Name, month, day, and the hour to go to where that matters.
+  // Name, the hour to go to where that matters, and the date (the month from 0)
+  // where the first one the almanac finds in a year isn't the one to show.
   const days = [
-    ["New Year’s", "newyear", 1, 1, 0.01], ["Valentine’s Day", "valentine", 2, 14],
-    ["St. Patrick’s Day", "patrick", 3, 17], ["April Fools’ Day", "fools", 4, 1],
-    ["Fourth of July", "july4", 7, 4, 21], ["Birthday", "birthday", 8, 7],
-    ["Marathon", "marathon", 10, nth(10, 0, 2), 10], ["Halloween", "halloween", 10, 31],
-    ["Thanksgiving", "thanksgiving", 11, nth(11, 4, 4)], ["Christmas", "christmas", 12, 25],
+    ["New Year’s", "newyear", 0.01], ["Lunar New Year", "lunar", 20.5], ["Valentine’s Day", "valentine"],
+    ["St. Patrick’s Day", "patrick", undefined, [2, 17]], ["April Fools’ Day", "fools"],
+    ["May the 4th", "may4", 21.5], ["Pride", "pride"], ["Fourth of July", "july4", 21],
+    ["Birthday", "birthday"], ["Friday the 13th", "friday13"], ["Marathon", "marathon", 10],
+    ["Halloween", "halloween"], ["Thanksgiving", "thanksgiving"], ["Christmas", "christmas", undefined, [11, 25]],
   ];
   const special = el("select", { ariaLabel: "Special day" },
     el("option", { value: "", textContent: "Today" }),
@@ -193,7 +194,7 @@ function build(cues, liveries) {
     moon.value.textContent = phases[Math.round(phase * 8) % 8];
     seasonKeys.forEach((key, i) => (key.ariaPressed = i === season));
     skyKeys.forEach((key, i) => (key.ariaPressed = Object.values(skies)[i] === mode));
-    special.value = holiday;
+    special.value = holiday === "lanterns" ? "lunar" : holiday;
     lampKey.ariaPressed = lamp.ariaPressed;
     soundKey.ariaPressed = sound.ariaPressed;
     motionKey.ariaPressed = !document.body.classList.contains("paused");

@@ -3,21 +3,7 @@
 const weather = (() => {
   const surface = document.querySelector("#sky");
   const sky = surface.getContext("2d");
-  // By month and day, on the visitor's own calendar.
-  const holidays = {
-    "1-1": "newyear", "2-14": "valentine", "4-1": "fools", "7-4": "july4", "8-7": "birthday",
-    "3-17": "patrick", "10-31": "halloween", "12-24": "christmas", "12-25": "christmas",
-    "12-31": "newyear",
-  };
-  function holidayOn(date) {
-    const month = date.getMonth() + 1, day = date.getDate();
-    // Chicago dyes the river for the parade, on the last Saturday up to the 17th.
-    if (month === 3 && date.getDay() === 6 && day > 10 && day <= 17) return "patrick";
-    // The marathon is on the second Sunday of October.
-    if (month === 10 && date.getDay() === 0 && day > 7 && day <= 14) return "marathon";
-    if (month === 11 && date.getDay() === 4 && day > 21 && day <= 28) return "thanksgiving";
-    return holidays[month + "-" + day] ?? "";
-  }
+  // From js/almanac.js, by the visitor's own calendar.
   let holiday, season, night, mode, day, hour, skyX, moonlight;
   // What the control panel (js/panel.js) has asked for. The clock keeps running
   // from the time it was set to, and null leaves the rest to the calendar.
@@ -32,7 +18,7 @@ const weather = (() => {
     6 + 1.45 * Math.cos(((month - 5) * Math.PI) / 6);
   function update() {
     const now = new Date(Date.now() + asked.shift);
-    holiday = holidayOn(now);
+    holiday = almanac.holidayOn(now);
     // A season that was asked for has the light of its middle month.
     const month = asked.season === null ? now.getMonth() : asked.season * 3;
     hour = now.getHours() + now.getMinutes() / 60;

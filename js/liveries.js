@@ -289,6 +289,16 @@ function leagueCar(c) {
   for (const y of [0, 183]) { c.fillStyle = "#c8963a"; c.fillRect(0, y, 1024, 9); c.fillStyle = "#7a5518"; c.fillRect(0, y ? 183 : 7, 1024, 2); }
 }
 
+function prideCar(c) {
+  const stripes = ["#e5363f", "#f58a2c", "#f6d63c", "#2fa85a", "#3b6fd8", "#8a45b8"];
+  stripes.forEach((color, i) => { c.fillStyle = color; c.fillRect(0, i * 32, 1024, 33); });
+  // A white heart in the middle of the car.
+  c.fillStyle = "#fffaf0";
+  c.beginPath(); c.moveTo(512, 160); c.lineTo(436, 84); c.lineTo(436, 52); c.lineTo(462, 28);
+  c.lineTo(490, 28); c.lineTo(512, 50); c.lineTo(534, 28); c.lineTo(562, 28); c.lineTo(588, 52);
+  c.lineTo(588, 84); c.closePath(); c.fill();
+}
+
 const designs = {
   stardew: { paint: stardewCar, covered: [121, 353, 464, 575, 828] },
   wooper: { paint: wooperCar, covered: [353, 464, 575] },
@@ -299,6 +309,8 @@ const designs = {
   league: { paint: leagueCar, covered: [353, 464, 575] },
 };
 export const liveries = Object.keys(designs);
+// Only for its own day, so it stays out of the usual round.
+designs.pride = { paint: prideCar, covered: [121, 353, 464, 575, 828] };
 // Paint one car side. The wrap runs over some of the windows, as the real
 // perforated vinyl does, and the metal shows through everywhere.
 export function paintLivery(c, name, season, number) {

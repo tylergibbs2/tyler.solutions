@@ -6,11 +6,13 @@ import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
 import {
-  buildCake, buildChocolates, buildFireworks, buildFlags, buildFlute, buildHat, buildPie, buildPumpkin, buildTree,
-} from "./holidays.js?v=5";
-import { buildPigeon } from "./pigeon.js?v=2";
+  buildCake, buildChocolates, buildFireworks, buildFlags, buildFlute, buildHat, buildLanterns, buildPie,
+  buildPumpkin, buildShip, buildSword, buildTangerines, buildTree, gather,
+} from "./holidays.js?v=6";
+import { buildCat } from "./cat.js?v=1";
+import { buildPigeon } from "./pigeon.js?v=3";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
-import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
+import { liveries, paintGlow, paintLivery } from "./liveries.js?v=2";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
@@ -811,6 +813,16 @@ blocks[FILLER] = "#c9c3d6";
 blocks[FLASH] = "#ffffff";
 const gameCols = 10;
 let gameLength = Infinity;
+// Pride: six bands of color down the upper floors, two lit and two not.
+function paintBands(c, cols, rows, above) {
+  for (let y = 0; y < rows; y++) {
+    const floor = above + y;
+    if (floor >= 24 || floor % 4 > 1) continue;
+    c.fillStyle = rainbow[Math.floor(floor / 4)];
+    for (let x = 0; x < cols; x++) c.fillRect(x * 8, y * 10, 7.5, 9.5);
+  }
+}
+const rainbow = ["#ff3b4e", "#ff9130", "#ffe04a", "#35c96a", "#3f7bff", "#a04dff"];
 const sweetheart = [
   ".XXX..XXX.", "XooXXXXXXX", "XoXXXXXXXX", "XXXXXXXXXX", ".XXXXXXXX.", "..XXXXXX..", "...XXXX...", "....XX....",
 ];
@@ -829,12 +841,12 @@ function marquee(tiers, lower, beacon) {
     officeLights.board(tier.base, tier.cols, -1, () => (stale = true));
   }
   const brightness = 1.275;
-  let game = null, seed = 0, shown = "", heart = "";
-  function paint(playing, loving) {
+  let game = null, seed = 0, shown = "", mood = "";
+  function paint(playing, day) {
     stale = false;
     // The tower shares one brightness, raised so the blocks show by day. Dim the
     // windows to cancel that out, so the building itself looks no different.
-    const usual = playing || loving ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
+    const usual = playing || day ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
     for (const { wall, lit, base } of [...tiers, ...lower]) {
       const c = lit.getContext("2d");
       c.fillStyle = "#000";
@@ -844,7 +856,9 @@ function marquee(tiers, lower, beacon) {
       c.globalAlpha = 1;
       wall.emissiveMap.needsUpdate = true;
     }
-    if (loving) {
+    if (day === "pride")
+      tiers.forEach(({ lit, cols, rows }, i) => paintBands(lit.getContext("2d"), cols, rows, i * rows));
+    if (day === "valentine") {
       // Valentine's Day: a heart, one window to a square.
       const { lit, cols } = tiers[1], c = lit.getContext("2d");
       sweetheart.forEach((line, y) => [...line].forEach((on, x) => {
@@ -870,12 +884,12 @@ function marquee(tiers, lower, beacon) {
   }
   return (time) => {
     if (time < 0) {
-      const loving = holiday === "valentine", mood = loving ? "heart" + windowGlow : "";
-      if (game || stale || mood !== heart) paint(false, loving);
-      heart = mood;
+      const day = ["valentine", "pride"].includes(holiday) && holiday, now = day ? day + windowGlow : "";
+      if (game || stale || now !== mood) paint(false, day);
+      mood = now;
       game = null;
       gameLength = Infinity;
-      shared.emissiveIntensity = loving ? brightness : windowGlow;
+      shared.emissiveIntensity = day ? brightness : windowGlow;
       beacon.update(-1);
       return;
     }
@@ -952,13 +966,14 @@ function tower(key, x, levels) {
     for (let i = 0; i < rows * planned; i++) random();
     const text = [, "LOLLA", "SAFE", "STAY"][walls.length - 1];
     // Sweep up from the street, leaving the geometry untouched.
-    const floor = y;
+    const floor = y, above = levels.slice(levels.indexOf(level) + 1).reduce((sum, { rows }) => sum + rows, 0);
     let previous = -1;
     // One floor of the second tier works late.
     if (willis) officeLights.board(base, cols, walls.length === 2 ? 4 : -1, () => (previous = null));
     if (willis) lights.push((time) => {
       const on = time >= 0 && time < messageTime;
-      if (on) wall.emissiveIntensity = 1.4;
+      const proud = holiday === "pride";
+      if (on || proud) wall.emissiveIntensity = 1.4;
       else wall.emissiveIntensity = windowGlow;
       const count = Math.max(
         0,
@@ -969,16 +984,18 @@ function tower(key, x, levels) {
             : Math.ceil(((climb(time) - floor) * rows) / h),
         ),
       );
-      const state = on ? count : -1;
+      const state = on ? count : proud ? "pride" + windowGlow : -1;
       if (state === previous) return;
       previous = state;
       // Turn the other windows down, so that only the message stands out.
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, lit.width, lit.height);
-      ctx.globalAlpha = on ? 0.3 * Math.min(1, windowGlow / 1.4) : 1;
+      ctx.globalAlpha = on ? 0.3 * Math.min(1, windowGlow / 1.4)
+        : proud ? Math.min(1, windowGlow / 1.4) ** (1 / 2.2) : 1;
       ctx.drawImage(base, 0, 0);
       ctx.globalAlpha = 1;
       if (on && text) paintMessage(ctx, text, cols, rows, count);
+      else if (proud) paintBands(ctx, cols, rows, above);
       wall.emissiveMap.needsUpdate = true;
     });
     y += h;
@@ -1427,7 +1444,8 @@ function dressTrain(pass, way, direction) {
     // The first of a round is taken from the end, and is never the last one seen.
     if (queue[queue.length - 1] === shown) queue.unshift(queue.pop());
   }
-  if (nextWrap) {
+  if (holiday === "pride" && !nextWrap) wrap.name = "pride";
+  else if (nextWrap) {
     wrap.name = nextWrap;
     queue = queue.filter((name) => name !== nextWrap);
     nextWrap = null;
@@ -1745,6 +1763,7 @@ const pane = new T.ShaderMaterial({
   depthWrite: false,
   uniforms: {
     night: { value: 0 }, lampOn: { value: 1 }, lampAt: { value: new T.Vector2(2, 2.8) },
+    lampTint: { value: new T.Vector3(1, 0.62, 0.3) },
     frost: { value: 0 }, rain: { value: 0 }, time: { value: 0 },
   },
   vertexShader: `
@@ -1756,6 +1775,7 @@ const pane = new T.ShaderMaterial({
   fragmentShader: `
     uniform float night, lampOn, frost, rain, time;
     uniform vec2 lampAt;
+    uniform vec3 lampTint;
     varying vec2 at;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
     float noise(vec2 p) {
@@ -1784,7 +1804,7 @@ const pane = new T.ShaderMaterial({
       c = over(vec4(0.03, 0.03, 0.06, 0.3 * (1.0 - smoothstep(0.0, 0.3, edge))), c);
       // The lamp's glow, caught in the dark glass around it.
       vec2 l = (at - lampAt) * vec2(0.7, 1.0);
-      c = over(vec4(1.0, 0.62, 0.3, 0.3 * exp(-dot(l, l) * 1.1) * night * lampOn), c);
+      c = over(vec4(lampTint, 0.3 * exp(-dot(l, l) * 1.1) * night * lampOn), c);
       if (rain > 0.0) {
         // Beads that sit still, and a few that gather and run.
         vec2 g = at * 5.5;
@@ -2444,12 +2464,12 @@ const pigeon = buildPigeon({
   shadow: shadow(0, 0, 1, 1),
   ledge: (x) => 1.355 + (ledgeSnow.visible ? snowDepth(Math.round(x / 0.55 + 19.5)) : 0),
   busy: () => Boolean(flight),
-  fair: () => !weather.exterior.rain && weather.exterior.night < 0.6,
+  fair: () => !cat && !weather.exterior.rain && weather.exterior.night < 0.6,
 });
-cues.pigeon = pigeon.come;
+cues.pigeon = () => cat || pigeon.come();
 // Some days have their own lamp, or something else on the desk.
 const decorations = {};
-let holiday = "", stand = null, treat = null, fireworks = null;
+let holiday = "", stand = null, treat = null, fireworks = null, cat = null, lanterns = null, ship = null;
 const treatButton = document.querySelector(".treat");
 treatButton.onclick = () => {
   treat.press();
@@ -2457,7 +2477,7 @@ treatButton.onclick = () => {
   requestDraw();
 };
 const treats = {
-  newyear: buildFlute, july4: buildFlags, valentine: buildChocolates, thanksgiving: buildPie, birthday: buildCake,
+  lunar: buildTangerines, newyear: buildFlute, july4: buildFlags, valentine: buildChocolates, thanksgiving: buildPie, birthday: buildCake,
 };
 const usualLamp = {
   name: "Desk lamp", glow: light.color.getHex(), bulb: light.position.toArray(), power: 1,
@@ -2467,7 +2487,7 @@ function decorate() {
   if (weather.exterior.holiday === holiday) return false;
   ({ holiday } = weather.exterior);
   for (const o of Object.values(decorations)) (o.object ?? o).visible = false;
-  const build = { halloween: buildPumpkin, christmas: buildTree }[holiday];
+  const build = { halloween: buildPumpkin, christmas: buildTree, may4: buildSword }[holiday];
   stand = null;
   if (build) {
     stand = decorations[holiday] ??= build({ T, texture });
@@ -2487,8 +2507,10 @@ function decorate() {
   lampTarget.object = stand ? stand.middle : usualLamp.object;
   [lampTarget.w, lampTarget.h] = size;
   treat = null;
-  if (treats[holiday]) {
-    treat = decorations[holiday] ??= treats[holiday]({ T, texture });
+  // The lanterns stay up between the two days with fireworks.
+  const festive = holiday === "lanterns" ? "lunar" : holiday;
+  if (treats[festive]) {
+    treat = decorations[festive] ??= treats[festive]({ T, texture });
     const { object, wide, size, middle } = treat;
     if (!object.parent) {
       room.add(object);
@@ -2502,6 +2524,19 @@ function decorate() {
   coffee.hidden = !mug.visible;
   treatButton.hidden = !treat?.press;
   if (treat?.press) treatButton.ariaLabel = treat.name;
+  lanterns = festive === "lunar" ? decorations.lanterns ??= buildLanterns({ T, city }) : null;
+  if (lanterns) lanterns.object.visible = true;
+  // On Friday the 13th a black cat has the window, and the pigeon stays away.
+  cat = null;
+  if (holiday === "friday13") {
+    if (!decorations.cat) {
+      decorations.cat = buildCat({ T, gather, room, cam });
+      contact(decorations.cat.object, 1.05, 0.8);
+    }
+    cat = decorations.cat;
+    cat.object.visible = true;
+    pigeon.vanish();
+  }
   pigeon.wear(holiday === "fools" ? decorations.tiny ??= buildHat({ T }) : null);
   if (holiday === "newyear" || holiday === "birthday") {
     const hat = decorations.hat ??= buildHat({ T });
@@ -2515,6 +2550,15 @@ function decorate() {
 }
 const setOff = () => (fireworks ??= buildFireworks({ T, city, chance }));
 cues.fireworks = () => setOff().show();
+// Where the moon is painted, as a place at some distance in the city.
+const sightLine = new T.Vector3();
+function moonAt(far) {
+  sightLine.set(2 * 0.56 - 1, 1 - 2 * 0.177, 0.5).unproject(cityCam).sub(cityCam.position);
+  sightLine.multiplyScalar((far * city.scale.x - cityCam.position.z) / sightLine.z).add(cityCam.position);
+  return sightLine.sub(city.position).divideScalar(city.scale.x);
+}
+const launchShip = () => (ship ??= buildShip({ T, city, chance, moonAt }));
+cues.ship = () => launchShip().pass();
 let bounce = -1;
 coffee.addEventListener("coffeestart", () => (bounce = elapsed));
 const outside = document.querySelector("#outside"),
@@ -3452,6 +3496,7 @@ function resize() {
   world.updateMatrixWorld();
   cam.updateMatrixWorld();
   pigeon.place(tall, portrait);
+  cat?.place(tall, portrait);
   // Inset the mask within the opaque monitor bezel and clip below the sill.
   monitorClip.makeTranslation(0, 1.19, 0.64)
     .premultiply(pc.matrixWorld)
@@ -3570,7 +3615,11 @@ function frame(now) {
   monitorGlow.distance = (2.7 + 2.8 * spread) * room.scale.x * pc.scale.x;
   const lampScale = room.scale.x * deskLamp.scale.x;
   light.distance = 4 * lampScale;
-  const flame = stand ? stand.power * stand.light(lit, elapsed) : 1;
+  const flame = stand ? stand.power * stand.light(lit, elapsed, paused) : 1;
+  // The sword changes color, and the window catches it.
+  if (stand) light.color.set(stand.glow);
+  if (stand?.name === "Laser sword") pane.uniforms.lampTint.value.set(...light.color.toArray().map((n) => n ** (1 / 2.2)));
+  else pane.uniforms.lampTint.value.set(1, 0.62, 0.3);
   light.intensity = lit ? (5 + night * 3) * lampScale ** 2 * flame : 0;
   glassShade.color.set(lit ? 0xffffff : 0x94a4ab);
   bulb.color.set(lit ? 0xffec9a : 0x544134);
@@ -3592,6 +3641,7 @@ function frame(now) {
     (paused || elapsed % 1.08 < 0.59);
   pigeon.update(paused ? 0 : dt);
   treat?.update?.(elapsed, paused);
+  cat?.update(dt, paused);
   const lift = paused
     ? 0
     : Math.sin(Math.PI * Math.min(1, (elapsed - bounce) / 0.52));
@@ -3647,15 +3697,20 @@ function frame(now) {
   renderer.clear();
   if (exterior) {
     nightlife.update(dt, paused, weather.exterior, coveredSides);
-    if (holiday === "newyear" || holiday === "july4") setOff();
+    lanterns?.update(elapsed, weather.exterior.night, wind);
+    // What half the window measures out where the airplanes fly.
+    const half = 0.425 * innerWidth / innerHeight * (27 + 78 * city.scale.x) / city.scale.x;
+    if (holiday === "may4") launchShip();
+    ship?.update(dt, paused, holiday === "may4" && weather.exterior.night > 0.6, half);
+    if (["newyear", "july4", "lunar"].includes(holiday)) setOff();
     if (fireworks) {
       const { night, rain, hour } = weather.exterior;
       // Not in the small hours of the 31st, when the party is still to come.
       const eve = weather.now.getMonth() === 11;
-      const july = holiday === "july4";
-      const on = (july || holiday === "newyear") && night > 0.6 && !rain && !(eve && hour < 12);
-      fireworks.update(dt, paused, on, on && !eve && (july ? hour >= 21.5 && hour < 22 : hour < 0.5),
-        0.425 * innerWidth / innerHeight * (27 + 78 * city.scale.x) / city.scale.x, july);
+      const style = { july4: "july", lunar: "lunar" }[holiday];
+      const on = (style || holiday === "newyear") && night > 0.6 && !rain && !(eve && hour < 12);
+      fireworks.update(dt, paused, on, on && !eve && (style ? hour >= 21.5 && hour < 22 : hour < 0.5),
+        half, style);
     }
     drawExterior(paused);
     mask.visible = !flight;
@@ -3685,7 +3740,7 @@ function frame(now) {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=3").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=4").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();
