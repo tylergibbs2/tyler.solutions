@@ -1630,7 +1630,7 @@ function reflectTrain(direction) {
   const left = train.position.x - (direction === 1 ? trainLength - nose : nose);
   const { map, alphaMap } = trainReflection.material;
   map.offset.x = (-reflectionWidth / 2 - left) / trainLength;
-  alphaMap.offset.set(0.004 * Math.sin(elapsed * 1.3), elapsed * 0.012);
+  alphaMap.offset.set(0.004 * Math.sin(elapsed * 1.3), (elapsed * 0.012) % 1);
   trainReflection.material.opacity = trainGlow;
 }
 // A dusting along the roofs. The camera sits level with them, so most of it
@@ -1875,7 +1875,8 @@ const pane = new T.ShaderMaterial({
         float lit = smoothstep(-r, r, f.y - f.x * 0.4);
         float lane = floor(at.x * 2.4);
         float speed = 0.25 + 0.5 * hash(vec2(lane, 2.0));
-        float fall = fract(at.y * 0.16 + time * speed * 0.16 + hash(vec2(lane, 5.0)));
+        // In thousandths, to come out even when the clock starts over. See wind.js.
+        float fall = fract(at.y * 0.16 + time * floor(speed * 160.0 + 0.5) / 1000.0 + hash(vec2(lane, 5.0)));
         float wobble = 0.05 * sin(at.y * 5.0 + lane * 3.0);
         float off = abs(fract(at.x * 2.4) - 0.3 - 0.4 * hash(vec2(lane, 9.0)) - wobble);
         float live = step(0.5, hash(vec2(lane, 13.0)));
@@ -3892,7 +3893,7 @@ function frame(now) {
   bulb.color.set(lit ? 0xffec9a : 0x544134);
   pane.uniforms.night.value = night;
   pane.uniforms.lampOn.value = lit ? 1 - lean : 0;
-  pane.uniforms.time.value = elapsed;
+  pane.uniforms.time.value = elapsed % 1000;
   const note = message.classList.contains("revealed")
     ? message.textContent
     : "";

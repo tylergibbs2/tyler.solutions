@@ -145,10 +145,13 @@ const tapDate = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
   timeZone: "America/Chicago",
 });
+let tapsAt = 0;
 async function displayTaps() {
+  const first = !tapsAt;
+  tapsAt = Date.now();
   const list = document.getElementById("taps");
   try {
-    const response = await fetch("cta-rail-taps.json");
+    const response = await fetch("cta-rail-taps.json", first ? {} : { cache: "no-cache" });
     const { rail_taps } = await response.json();
     if (!rail_taps?.length) throw new Error("No taps");
     list.replaceChildren(
@@ -172,10 +175,17 @@ async function displayTaps() {
       }),
     );
   } catch {
-    list.textContent = "Tap history is unavailable right now.";
+    // Keep what is already there if a later look doesn't work.
+    if (first) list.textContent = "Tap history is unavailable right now.";
   }
 }
 displayTaps();
+// Look again every few hours, for a page that is left open.
+function refreshTaps() {
+  if (!document.hidden && Date.now() - tapsAt > 3 * 3600000) displayTaps();
+}
+setInterval(refreshTaps, 600000);
+document.addEventListener("visibilitychange", refreshTaps);
 const subtitles = [
   "Software Engineer",
   "Pioneer of writing subtitles",

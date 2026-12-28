@@ -74,8 +74,12 @@ var wind = (() => {
     // Bring the shader up to date.
     shade(time) {
       const { start, length, peak, x, z } = follow(time);
-      uniforms.windTime.value = time;
-      uniforms.windStart.value = start;
+      // A graphics card loses track of fractions in a large number, so its clock
+      // starts over every 1000 seconds. Each beat below fits a whole number of
+      // times into that, so nothing jumps.
+      const base = Math.floor(time / 1000) * 1000;
+      uniforms.windTime.value = time - base;
+      uniforms.windStart.value = start - base;
       uniforms.windLength.value = length;
       uniforms.windPush.value[0] = x * peak;
       uniforms.windPush.value[1] = z * peak;
@@ -96,12 +100,13 @@ var wind = (() => {
           * (0.88 + 0.08 * cos(age * 4.6) + 0.04 * cos(age * 7.9));
         // Rock back and forth about the lean, each tree at its own rate.
         float beat = 6.2832 * sway.x;
-        float rock = sin(windTime * (3.4 + 1.3 * sway.x) + beat);
+        float turn = 6.28318530718 * windTime / 1000.0;
+        float rock = sin(turn * floor(541.5 + 207.0 * sway.x) + beat);
         vec2 lean = windPush * gust * (0.8 + 0.3 * rock);
-        lean.y += gust * 0.16 * sin(windTime * 2.9 + beat * 2.0);
+        lean.y += gust * 0.16 * sin(turn * 462.0 + beat * 2.0);
         // Between gusts a faint breeze comes and goes.
-        float breeze = 0.07 * pow(max(0.0, sin(windTime * 0.13 + at.x * 0.02 * sign(windPush.x))), 2.0);
-        lean += breeze * vec2(sign(windPush.x) + rock, 0.6 * sin(windTime * 1.7 + beat));
+        float breeze = 0.07 * pow(max(0.0, sin(turn * 21.0 + at.x * 0.02 * sign(windPush.x))), 2.0);
+        lean += breeze * vec2(sign(windPush.x) + rock, 0.6 * sin(turn * 271.0 + beat));
         return sway.y * high * high * lean;
       }
 `,

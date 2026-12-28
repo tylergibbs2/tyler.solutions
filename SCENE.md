@@ -55,6 +55,10 @@ Canvases render at up to twice the CSS resolution. `pace()` lowers that when fra
 
 The render loop sleeps in hidden tabs, when paused, and after a reading view settles. Call requestDraw() when changing visible scene state, or dispatch deskchange from a classic script. The notebook and card skip the exterior when all four camera corners point at the desktop.
 
+## Left open
+
+The page may run for months. Special days, seasons and light follow the clock without a reload. Never hand a shader `elapsed` itself, which gets too large to hold fractions. Wrap it as `js/wind.js` does.
+
 ## Checks
 
 `cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar`, `train`, `sparkle`, `fireworks`, `ship`, `lamps`, `operator`, `coffee` and `closing`. The control panel has a button for each.
