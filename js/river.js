@@ -1,4 +1,4 @@
-import { pedestrians, traffic } from "./street.js?v=1";
+import { callDog, pedestrians, traffic } from "./street.js?v=1";
 
 // The near banks frame a channel in the river behind the double-leaf bridge.
 export function buildRiver({
@@ -56,7 +56,7 @@ export function buildRiver({
   ];
   const foliage = seasons[0].map((color) => matte(color));
   // The leaves give off no light, so their palette is only set once.
-  riverPalette(foliage, { flatShading: true })();
+  riverPalette(foliage, { flatShading: true }, true)();
   const [evergreen, lawn, bark, fallen, meadow, path, wildA, wildB] = foliage.slice(8);
   // Only the colors, the snow and this litter differ between seasons.
   const litter = [];
@@ -279,6 +279,12 @@ export function buildRiver({
       glow.renderOrder = 1;
     }
   }
+  // Lamp posts and trees that a dog can reach from either path.
+  const posts = (side) => [
+    ...[-6, -4, -2, 2, 4, 6, 8, 10, 12].map((z) => ({ x: side * 7.5, z })),
+    ...[2.2, 6.1, 10.4].map((z) => ({ x: side * (wander(side, z) - 0.82), z })),
+    ...planting[side < 0 ? 0 : 1].map(([, x, z]) => ({ x: side * x, z })),
+  ];
   function planter(bank, side, z) {
     box(bank, stone, side * 8.31, -0.13, z, 0.2, 0.17, 1.05);
     for (let i = 0; i < 7; i++) {
@@ -526,10 +532,18 @@ export function buildRiver({
         if (i !== 1) for (let j = 0; j < 2; j++) random();
       }
     }
+    // Flowers and long grass stir in the wind too, though only just.
+    for (const o of bank.children)
+      if (o.position.y > 0.44 && o.position.y < 0.6 && foliage.includes(o.material) && o.material !== bark)
+        o.userData.sway = [Math.abs(o.position.x * 0.7 + o.position.z * 1.3) % 1, 2.2];
     planting[side < 0 ? 0 : 1].forEach(([kind, x, z, size, tone], i) => {
+      const first = bank.children.length;
       if (kind === "fir") fir(bank, side * x, z, size);
       // Stepping by five keeps neighbors from sharing a shape.
       else tree(bank, side * x, z, size, tone, (i * 5 + (side < 0 ? 2 : 0)) % habits.length);
+      // Every part of a tree sways to one beat, so its leaves stay on.
+      const sway = [(i * 0.382 + (side < 0 ? 0.2 : 0)) % 1, (kind === "fir" ? 0.03 : 0.085) / size];
+      for (const part of bank.children.slice(first)) part.userData.sway = sway;
     });
     for (const z of [-5, 3, 5, 7, 9, 11, 13]) planter(bank, side, z);
     const scatter = group(bank);
@@ -595,7 +609,7 @@ export function buildRiver({
     approach.scale.x = side;
     deck(approach, 55, false);
     merge(leaf, drifts);
-    shores.push({ side, bank, leaf, walk: pedestrians(T, bank, side, false, (z) => side * wander(side, z)) });
+    shores.push({ side, bank, leaf, walk: pedestrians(T, bank, side, false, (z) => side * wander(side, z), posts(side)) });
   }
   const ripples = [0xd09852, 0xe3a777, 0x9d5535, 0x9d5755, 0x396489].map(basic);
   for (let i = 0; i < 210; i++) {
@@ -687,7 +701,9 @@ export function buildRiver({
   return {
     railTop,
     light,
+    walkDog: callDog,
     walk(time) {
+      wind.shade(time);
       cross(time, streetGlow, view, outside);
       drive(time, streetGlow, outside);
       for (const shore of shores) shore.walk(time, streetGlow, view, outside);

@@ -146,7 +146,7 @@ function shareMaterials(sources, material) {
 
 // Keep independently lit colors in a small palette instead of making
 // separate meshes for each color on both banks and both bridge leaves.
-function riverPalette(sources, options) {
+function riverPalette(sources, options, blown) {
   const material = shareMaterials(sources, new sources[0].constructor(options));
   const colors = sources.map((m) => m.color);
   const emissions = sources.map(() => new T.Color());
@@ -155,11 +155,14 @@ function riverPalette(sources, options) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.paint = { value: colors };
     shader.uniforms.glow = { value: emissions };
+    if (blown) Object.assign(shader.uniforms, wind.uniforms);
     shader.vertexShader =
       "attribute float slot; flat out int paintId; flat out float tone;\n" +
+      (blown ? wind.vertexPars : "") +
       shader.vertexShader.replace("#include <begin_vertex>",
         "#include <begin_vertex>\npaintId = int(slot);" +
-        "tone = fract(slot) > 0.0 ? fract(slot) * 2.0 - 1.0 : 0.0;");
+        "tone = fract(slot) > 0.0 ? fract(slot) * 2.0 - 1.0 : 0.0;" +
+        (blown ? "transformed.xz += bend(position, 0.4);" : ""));
     shader.fragmentShader =
       "flat in int paintId; flat in float tone; uniform vec3 paint[" + sources.length + "];" +
       "uniform vec3 glow[" + sources.length + "];\n" +
@@ -207,6 +210,7 @@ function merge(root, keep = []) {
       batches.get(key).parts.push({
         geometry: o.geometry, matrix, color: o.material.color,
         slot: shared && shared.slot + (o.userData.tone ?? 0),
+        sway: o.userData.sway,
       });
       parent.remove(o);
     }
@@ -223,8 +227,10 @@ function merge(root, keep = []) {
 }
 function bake(parts, tint) {
   const positions = [], normals = [], uvs = [], colors = [], indices = [], ids = [];
+  // Only what the wind can move carries a sway. See wind.js.
+  const swaying = parts.some((part) => part.sway), sways = [], still = [0, 0];
   const v = new T.Vector3(), normalMatrix = new T.Matrix3();
-  for (const { geometry, matrix, color, slot } of parts) {
+  for (const { geometry, matrix, color, slot, sway } of parts) {
     const { position, normal, uv } = geometry.attributes;
     const base = positions.length / 3;
     normalMatrix.getNormalMatrix(matrix);
@@ -235,6 +241,7 @@ function bake(parts, tint) {
       normals.push(v.x, v.y, v.z);
       uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
       if (slot !== undefined) ids.push(slot);
+      if (swaying) sways.push(...(sway ?? still));
       if (tint) colors.push(color.r, color.g, color.b);
     }
     const { index } = geometry;
@@ -253,6 +260,7 @@ function bake(parts, tint) {
   attribute("uv", uvs, 2);
   if (tint) attribute("color", colors, 3);
   if (ids.length) attribute("slot", ids, 1);
+  if (swaying) attribute("sway", sways, 2);
   geometry.setIndex(indices);
   return geometry;
 }
@@ -1204,6 +1212,8 @@ const river = buildRiver({
   riverPalette,
   dust,
 });
+cues.gust = wind.blow;
+cues.dog = river.walkDog;
 // CTA 5000-series cars. Paint the fluting, glazing and legends at the same
 // scale on each car, with separate geometry for the roof, trucks and cab.
 // Wheel centers sit 0.11 above the car origin with a radius of 0.13.
