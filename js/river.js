@@ -1,3 +1,5 @@
+import { pedestrians, traffic } from "./street.js?v=1";
+
 // The near banks frame a channel in the river behind the double-leaf bridge.
 export function buildRiver({
   T,
@@ -483,24 +485,7 @@ export function buildRiver({
   const sidewalk = group(banks, 0, 2.0, 1.44);
   sidewalk.rotation.y = Math.PI / 2;
   const cross = pedestrians(T, sidewalk, 1, true);
-  const traffic = [];
-  for (const [color, direction, start] of [
-    [0xe5af36, 1, 46], [0x497487, 1, 64], [0xece1ca, -1, 48],
-    [0xb64136, -1, 34], [0xb6bccc, 1, 28], [0x477b68, -1, 73],
-  ]) {
-    const body = group(city, 0, 1.73, direction * 0.45);
-    const paint = matte(color);
-    paint.emissive.copy(paint.color).multiplyScalar(0.16);
-    box(body, paint, 0, 0.226, 0, 1.36, 0.25, 0.57);
-    box(body, dark, -0.05 * direction, 0.422, 0, 0.8, 0.18, 0.515);
-    box(body, paint, -0.05 * direction, 0.532, 0, 0.77, 0.046, 0.51);
-    box(body, paint, 0, 0.425, 0, 0.052, 0.2, 0.53);
-    for (const x of [-0.44, 0.44])
-      cyl(body, dark, x, 0.117, 0.266, 0.117, 0.117, 0.103, 10).rotation.x = Math.PI / 2;
-    box(body, gold, 0.66 * direction, 0.28, 0.25, 0.06, 0.07, 0.09);
-    merge(body);
-    traffic.push({ body, speed: direction * 2.65, start });
-  }
+  const drive = traffic(T, city);
 
   const updatePalette = riverPalette([
     stone, cap, asphalt, roof, passage, rear,
@@ -673,7 +658,9 @@ export function buildRiver({
   const view = new T.Frustum();
   const projection = new T.Matrix4();
   let streetGlow = 0;
-  function light(glow, day, night, waterTint, snowing, season) {
+  const outside = { season: 0, raining: false };
+  function light(glow, day, night, waterTint, snowing, season, raining) {
+    Object.assign(outside, { season, raining });
     foliage.forEach((m, i) => m.color.set(seasons[season][i]));
     for (const patch of litter) patch.visible = season === 1 || season === 3;
     for (const drift of drifts) drift.visible = snowing;
@@ -701,13 +688,9 @@ export function buildRiver({
     railTop,
     light,
     walk(time) {
-      cross(time, streetGlow, view);
-      for (const car of traffic) {
-        const dir = Math.sign(car.speed);
-        car.body.position.x = dir * (T.MathUtils.euclideanModulo(
-          car.start + time * Math.abs(car.speed), 100) - 50);
-      }
-      for (const shore of shores) shore.walk(time, streetGlow, view);
+      cross(time, streetGlow, view, outside);
+      drive(time, streetGlow, outside);
+      for (const shore of shores) shore.walk(time, streetGlow, view, outside);
     },
     // Paint the reflected windows into the same moving UVs as the current.
     // The 60 x 48 river starts at (-30, -25) in city coordinates.
@@ -747,102 +730,5 @@ export function buildRiver({
         leaf.scale.x = -side * (6.5 - inset) / 6.5;
       }
     },
-  };
-}
-
-// Each bank shares one draw call for all the walkers and their shadows.
-function pedestrians(T, bank, side, crossing = false, trail) {
-  const coats = [0xeab342, 0x4c94a1, 0xc45642, 0x8877a6, 0xe1ceb4, 0x426781];
-  const skin = [0xc68c67, 0xe3b090, 0x87553e];
-  const walkers = Array.from({ length: 12 }, (_, i) => {
-    const lane = i % 2;
-    const index = Math.floor(i / 2);
-    const start = [0, 4.6, 8.9, 12.4, 16.3, 21.5][index];
-    return {
-      x: crossing ? (lane ? -0.13 : 0.13) : side * (7.8 + lane * 0.33),
-      start: start + lane * 1.9 + (side < 0 ? 1.1 : 0),
-      speed: lane ? -0.41 : 0.48,
-      coat: coats[(i + (side < 0 ? 3 : 0)) % coats.length],
-      face: skin[(index + lane) % skin.length],
-      size: 0.92 + (i * 7 % 5) * 0.04,
-      lift: 0,
-    };
-  });
-  // More people stroll the park path, in the same draw.
-  if (trail)
-    [2.5, 3.3, 7.4, 11.8, 12.4, 17, 21.6, 25.9].forEach((start, i) => walkers.push({
-      trail, start, x: i % 2 ? 0.2 : -0.2,
-      speed: (i % 3 ? 0.33 : -0.3) * (0.9 + (i % 4) * 0.08),
-      coat: coats[(i * 2 + (side < 0 ? 1 : 0)) % coats.length],
-      face: skin[i % skin.length],
-      size: 0.9 + (i * 3 % 5) * 0.05,
-      lift: 0.645,
-    }));
-  const people = new T.InstancedMesh(
-    new T.BoxGeometry(),
-    new T.MeshLambertMaterial(),
-    walkers.length * 9,
-  );
-  people.frustumCulled = false;
-  people.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  bank.add(people);
-  const center = new T.Vector3();
-  const pose = new T.Object3D();
-  const tint = new T.Color();
-  let count, x, z, size, brightness, lift;
-  function part(color, dx, y, dz, w, h, d, angle = 0) {
-    pose.position.set(x + dx * size, lift - 0.22 + y * size, z + dz * size);
-    pose.rotation.x = angle;
-    pose.scale.set(w * size, h * size, d * size);
-    pose.updateMatrix();
-    people.setMatrixAt(count, pose.matrix);
-    people.setColorAt(count++, tint.setHex(color).multiplyScalar(brightness));
-  }
-  return (time, glow, view) => {
-    count = 0;
-    for (const walker of walkers) {
-      x = walker.x;
-      size = walker.size;
-      const distance = walker.speed * time;
-      // Wrap behind the bridge and below the sill, outside the visible walk.
-      z = crossing
-        ? T.MathUtils.euclideanModulo(walker.start * 4 + distance, 100) - 50
-        : T.MathUtils.euclideanModulo(walker.start + 3.7 + distance, 29.7) - 6.7;
-      ({ lift } = walker);
-      if (walker.trail) {
-        x += walker.trail(z);
-        // Grow in at the far end instead of appearing.
-        size *= T.MathUtils.smoothstep(z, -6.6, -5);
-      }
-      center.set(x, 0.04, z).applyMatrix4(people.matrixWorld);
-      if (view.planes[0].distanceToPoint(center) < -0.42 ||
-          view.planes[1].distanceToPoint(center) < -0.42) continue;
-      const phase = distance * Math.PI / (0.24 * size) + walker.start;
-      const step = Math.sin(phase);
-      const swing = 0.47 * step;
-      const hip = 0.24 * Math.cos(swing);
-      const lamp = 0.5 + 0.5 * Math.cos(z * Math.PI);
-      brightness = 0.45 + 0.55 * T.MathUtils.smoothstep(Math.abs(z), 0, 3);
-      brightness *= 1 + glow * (1.4 + 3.6 * lamp);
-      if (walker.trail) brightness = 0.6 + 1.1 * glow * lamp;
-      else if (!crossing) brightness *= T.MathUtils.smoothstep(z, -6.7, -3.5);
-      part(0x382c39, 0, 0, 0, 0.21, 0.008, 0.26);
-      part(walker.coat, 0, hip + 0.095, 0, 0.146, 0.21, 0.107);
-      part(walker.face, 0, hip + 0.25, 0, 0.098, 0.11, 0.1);
-      part(0x302439, 0, hip + 0.3, 0, 0.116, 0.055, 0.114);
-      part(0x443445, 0, hip + 0.13, -Math.sign(walker.speed) * 0.068, 0.1, 0.14, 0.05);
-      for (let sign = -1; sign <= 1; sign += 2) {
-        const stride = sign * swing;
-        const raise = Math.max(0, -sign * Math.cos(phase)) * 0.04;
-        part(0x293049, sign * 0.04, (hip + raise) / 2, -0.12 * Math.sin(stride),
-          0.059, 0.24 - raise, 0.072, stride);
-        part(walker.coat, sign * 0.093, hip + 0.095, 0.085 * Math.sin(stride),
-          0.045, 0.17, 0.058, -stride);
-      }
-    }
-    people.count = count;
-    if (!count) return;
-    people.instanceMatrix.needsUpdate = true;
-    people.instanceColor.needsUpdate = true;
   };
 }

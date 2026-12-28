@@ -1,5 +1,6 @@
-import { buildRiver } from "./river.js?v=11";
+import { buildRiver } from "./river.js?v=12";
 import { buildClassics } from "./skyline.js?v=1";
+import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
@@ -1084,6 +1085,8 @@ function carSide(number, reverse) {
     1024,
     192,
     (c) => {
+      // The train is mirrored to run the other way, so its paint is drawn
+      // mirrored too, which leaves the lettering the right way round.
       if (reverse) {
         c.translate(1024, 0);
         c.scale(-1, 1);
@@ -1141,7 +1144,6 @@ function carSide(number, reverse) {
         }
         c.save();
         c.translate(x, 164);
-        if (reverse) c.scale(-1, 1);
         c.fillStyle = "white";
         c.textAlign = "center";
         c.font = "italic bold 53px Arial";
@@ -1151,7 +1153,6 @@ function carSide(number, reverse) {
       rect(450, 108, 126, 32, 2, "#161a22");
       c.save();
       c.translate(513, 132);
-      if (reverse) c.scale(-1, 1);
       c.fillStyle = "#fdb740";
       c.font = "bold 24px monospace";
       c.textAlign = "center";
@@ -1168,6 +1169,48 @@ function carSide(number, reverse) {
   return material;
 }
 const trainSides = [];
+// One car on each train wears a livery. A single pair of textures is repainted
+// between trains, while the track is empty.
+const wrap = texture(1024, 192, () => {}, true);
+wrap.emissiveMap = texture(1024, 192, () => {}).map;
+wrap.emissive.set(0xffffff);
+let queue = [], wrapped = -1, lastPass = null;
+function dressTrain(pass, direction) {
+  // Show every livery once, in a new order each round, before any repeats.
+  if (!queue.length) {
+    const shown = wrap.name;
+    queue = [...liveries];
+    for (let i = queue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [queue[i], queue[j]] = [queue[j], queue[i]];
+    }
+    // The first of a round is taken from the end, and is never the last one seen.
+    if (queue[queue.length - 1] === shown) queue.unshift(queue.pop());
+  }
+  wrap.name = queue.pop();
+  // Any car but the one that carried it last time.
+  wrapped = (wrapped + 1 + Math.floor(Math.random() * (trainSides.length - 1))) % trainSides.length;
+  const { season } = weather.exterior;
+  for (const [map, paint] of [
+    [wrap.map, (c) => paintLivery(c, wrap.name, season, 5010 + wrapped)],
+    [wrap.emissiveMap, (c) => paintGlow(c, wrap.name, season)],
+  ]) {
+    const c = map.image.getContext("2d");
+    c.save();
+    // Mirrored for a train running the other way, as in carSide().
+    if (direction < 0) {
+      c.translate(1024, 0);
+      c.scale(-1, 1);
+    }
+    paint(c);
+    c.restore();
+    map.needsUpdate = true;
+  }
+  trainSides.forEach(({ face, sides }, i) => {
+    face.material = i === wrapped ? wrap : sides[direction === 1 ? 0 : 1];
+  });
+  lastPass = pass;
+}
 for (const m of [steel, roofMetal, cabBlue]) fixed(m);
 for (let j = 0; j < 6; j++) {
   const car = group(train, -j * carPitch);
@@ -1309,7 +1352,7 @@ seed = officeSeed;
 
 function updateLighting() {
   const exterior = weather.exterior;
-  const { season, day, night, hour, clouds, snow } = exterior;
+  const { season, day, night, hour, clouds, snow, rain } = exterior;
   river.frame(innerWidth / innerHeight);
   reflectSky(exterior);
   const dusk = 1 - day - night;
@@ -1346,9 +1389,10 @@ function updateLighting() {
   skyline.fog.far = cityCam.position.z + scale * (78 - 13 * clouds - 6 * dusk);
   water.color.set(0xffdbcb).lerp(new T.Color(0xe5f4ff), day)
     .lerp(new T.Color(0x727eac), night);
-  river.light(glow, day, night, water.color, snow, season);
+  river.light(glow, day, night, water.color, snow, season, rain);
   ledgeSnow.visible = trainSnow.visible = snow;
-  snowCover.value = snow ? 1 : 0;
+  snowCover.value = pane.uniforms.frost.value = snow ? 1 : 0;
+  pane.uniforms.rain.value = rain ? 1 : 0;
   trainGlow = night + 0.45 * dusk;
   ambient.color.set(0xffe3d0).lerp(diffuse, 0.52 + 0.38 * night);
   ambient.groundColor.set(0xad7770).lerp(new T.Color(0x705471), night);
@@ -1359,13 +1403,13 @@ function updateLighting() {
   sun.shadow.intensity = 0.75 - clouds * 0.46;
   sun.shadow.needsUpdate = true;
   requestDraw();
+  wrap.emissiveIntensity =
+    0.07 +
+    0.8 * night +
+    0.36 * (1 - day - night) +
+    0.18 * clouds * (1 - night);
   for (const { sides } of trainSides)
-    for (const side of sides)
-      side.emissiveIntensity =
-        0.07 +
-        0.8 * night +
-        0.36 * (1 - day - night) +
-        0.18 * clouds * (1 - night);
+    for (const side of sides) side.emissiveIntensity = wrap.emissiveIntensity;
 }
 
 // Keep the window in its own group so batching preserves its shadow casters.
@@ -1376,6 +1420,152 @@ for (let x of [-5.8, 5.8]) {
 }
 box(windowFrame, black, 0, 1.29, -1.75, 22, 0.13, 0.34);
 box(windowFrame, wood, 0, 1.18, -1.55, 22, 0.16, 0.7);
+// The 'L', simplified. Each line is a path from its terminal, and shared track
+// runs side by side as it does on the wall maps in the stations.
+function trainMap(x, y, z) {
+  box(room, 0xb9d3df, x + 0.52, y + 0.02, z - 0.003, 0.2, 1.58, 0.006);
+  let layer = 0;
+  function route(color, points, width = 0.03) {
+    layer += 0.0015;
+    for (let i = 1; i < points.length; i++) {
+      const [ax, ay] = points[i - 1], [bx, by] = points[i];
+      const run = Math.hypot(bx - ax, by - ay);
+      box(room, color, x + (ax + bx) / 2, y + (ay + by) / 2, z + layer,
+        run + width * 0.8, width, 0.004).rotation.z = Math.atan2(by - ay, bx - ax);
+    }
+  }
+  const red = 0xc60c30, blue = 0x00a1de, brown = 0x62361b, green = 0x009b3a,
+    orange = 0xf9461c, purple = 0x522398, pink = 0xe27ea6, yellow = 0xf9e300;
+  // Howard is where Red, Purple and Yellow meet.
+  route(yellow, [[-0.16, 0.6], [0.02, 0.6], [0.1, 0.55]]);
+  route(purple, [[0.06, 0.76], [0.06, 0.68], [0.14, 0.58], [0.14, 0.26], [0.17, 0.2], [0.17, 0.02]], 0.022);
+  // Brown swings in from Kimball to run beside Red, then circles the Loop.
+  route(brown, [[-0.24, 0.43], [-0.24, 0.36], [-0.04, 0.36], [0.075, 0.27], [0.075, 0.2],
+    [0.14, 0.14], [0.14, 0.02]]);
+  route(blue, [[-0.56, 0.4], [-0.44, 0.4], [-0.02, 0.08], [0.2, 0.08], [0.2, -0.2], [-0.56, -0.2]]);
+  route(green, [[-0.56, 0.02], [0.14, 0.02], [0.32, 0.02], [0.32, -0.16], [0.29, -0.22],
+    [0.29, -0.52], [0.08, -0.52]]);
+  route(green, [[0.29, -0.52], [0.38, -0.52]]);
+  // Pink turns north to join Green over Lake Street.
+  route(pink, [[-0.56, -0.34], [-0.1, -0.34], [-0.1, -0.012], [0.16, -0.012]]);
+  route(orange, [[-0.36, -0.58], [-0.36, -0.52], [-0.14, -0.42], [0.14, -0.36], [0.26, -0.26], [0.29, -0.14]]);
+  // The Loop, with the lines that circle it.
+  for (const [color, inset] of [[brown, 0], [orange, 0.02], [pink, 0.04]])
+    route(color, [[0.14 + inset, 0.02 - inset], [0.32 - inset, 0.02 - inset],
+      [0.32 - inset, -0.14 + inset], [0.14 + inset, -0.14 + inset], [0.14 + inset, 0.02 - inset]], 0.018);
+  route(red, [[0.105, 0.58], [0.105, 0.24], [0.25, 0.12], [0.25, -0.74]]);
+}
+// The office carries on past the window. On wide screens its walls and
+// curtains frame the view, so the ends of the city stay out of sight.
+for (const side of [-1, 1]) {
+  const at = (x) => side * x;
+  const paint = 0x4a5564, shade = 0x3b4452;
+  box(room, paint, at(11), 4.9, -1.8, 10.1, 8, 0.1);
+  box(room, shade, at(10.7), 4.9, 3.5, 0.1, 8, 10.8);
+  // Paneling to the height of the monitor, with a rail along the top.
+  for (let i = 0; i < 9; i++)
+    box(room, i % 2 ? 0x53301f : 0x4b2a1c, at(6.4 + i * 0.52), 1.7, -1.73, 0.5, 1.3, 0.06);
+  box(room, wood, at(11), 2.39, -1.7, 10, 0.09, 0.12);
+  box(room, wood, at(6.03), 4.9, -1.66, 0.24, 8, 0.12);
+  // Drapes gathered back from the glass.
+  for (let i = 0; i < 7; i++)
+    cyl(room, i % 2 ? 0x8f7f6a : 0xa8967c, at(6.28 + i * 0.17), 4.9, -1.5 + (i % 2) * 0.07,
+      0.12, 0.13 + (i % 3) * 0.012, 7.1, 6);
+  // A frame on each side: the city's flag, and its trains.
+  const x = at(8.85), y = 3.95, z = -1.72;
+  const [w, h] = side < 0 ? [1.7, 1.1] : [1.24, 1.62];
+  box(room, 0x2a1b17, x, y, z, w + 0.16, h + 0.16, 0.07);
+  box(room, 0xe9e2d2, x, y, z + 0.03, w, h, 0.03);
+  if (side < 0) {
+    for (const dy of [-0.31, 0.31]) box(room, 0x7fb4d6, x, y + dy, z + 0.047, 1.7, 0.18, 0.01);
+    for (let i = 0; i < 4; i++)
+      for (const turn of [0, Math.PI])
+        mesh(room, new T.CircleGeometry(0.125, 3), 0xc0282d, x + (i - 1.5) * 0.36, y, z + 0.055)
+          .rotation.z = Math.PI / 2 + turn;
+  } else {
+    trainMap(x, y, z + 0.047);
+  }
+}
+// The pane itself. One draw holds the glare, the lamp's reflection after dark,
+// rain running down in wet weather and frost in the corners in winter.
+const pane = new T.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  uniforms: {
+    night: { value: 0 }, lampOn: { value: 1 }, lampAt: { value: new T.Vector2(2, 2.8) },
+    frost: { value: 0 }, rain: { value: 0 }, time: { value: 0 },
+  },
+  vertexShader: `
+    varying vec2 at;
+    void main() {
+      at = position.xy + vec2(0.0, 11.35);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform float night, lampOn, frost, rain, time;
+    uniform vec2 lampAt;
+    varying vec2 at;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f *= f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+        mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    vec4 over(vec4 top, vec4 under) {
+      float a = top.a + under.a * (1.0 - top.a);
+      return vec4((top.rgb * top.a + under.rgb * under.a * (1.0 - top.a)) / max(a, 0.0001), a);
+    }
+    float streak(float d, float from, float to) {
+      return smoothstep(from, from + 0.015, d) * smoothstep(to, to - 0.015, d);
+    }
+    void main() {
+      vec4 c = vec4(0.62, 0.8, 0.8, 0.035);
+      // Slanted glare in the two outer thirds, clear of the middle.
+      float d = at.x + at.y * 0.55;
+      float glare = streak(d, -2.75, -1.75) + 0.8 * streak(d, -1.6, -1.42)
+        + 0.9 * streak(d, 5.25, 6.0) + 0.7 * streak(d, 6.15, 6.3);
+      glare *= smoothstep(1.4, 3.6, at.y);
+      c = over(vec4(0.93, 0.97, 1.0, glare * mix(0.13, 0.065, night)), c);
+      // The frame shades the edge of the glass.
+      float edge = min(5.72 - abs(at.x), at.y - 1.36);
+      c = over(vec4(0.03, 0.03, 0.06, 0.3 * (1.0 - smoothstep(0.0, 0.3, edge))), c);
+      // The lamp's glow, caught in the dark glass around it.
+      vec2 l = (at - lampAt) * vec2(0.7, 1.0);
+      c = over(vec4(1.0, 0.62, 0.3, 0.3 * exp(-dot(l, l) * 1.1) * night * lampOn), c);
+      if (rain > 0.0) {
+        // Beads that sit still, and a few that gather and run.
+        vec2 g = at * 5.5;
+        vec2 cell = floor(g), f = fract(g) - 0.5;
+        f -= (vec2(hash(cell), hash(cell + 7.0)) - 0.5) * 0.6;
+        float r = 0.05 + 0.09 * hash(cell + 3.0);
+        float bead = step(0.62, hash(cell + 11.0)) * smoothstep(r, r * 0.6, length(f * vec2(1.0, 0.85)));
+        float lit = smoothstep(-r, r, f.y - f.x * 0.4);
+        float lane = floor(at.x * 2.4);
+        float speed = 0.25 + 0.5 * hash(vec2(lane, 2.0));
+        float fall = fract(at.y * 0.16 + time * speed * 0.16 + hash(vec2(lane, 5.0)));
+        float wobble = 0.05 * sin(at.y * 5.0 + lane * 3.0);
+        float off = abs(fract(at.x * 2.4) - 0.3 - 0.4 * hash(vec2(lane, 9.0)) - wobble);
+        float live = step(0.5, hash(vec2(lane, 13.0)));
+        float trail = live * smoothstep(0.035, 0.012, off) * smoothstep(0.55, 0.0, fall);
+        float drop = live * smoothstep(0.08, 0.04, length(vec2(off, fall * 6.0 / 1.2 - 0.05)));
+        c = over(vec4(mix(vec3(0.3, 0.4, 0.5), vec3(0.95, 0.98, 1.0), lit), 0.42 * bead * rain), c);
+        c = over(vec4(0.88, 0.94, 1.0, (0.16 * trail + 0.5 * drop) * rain), c);
+      }
+      if (frost > 0.0) {
+        // Ice creeps in from the corners and along the sill.
+        vec2 corner = vec2(5.72 - abs(at.x), at.y - 1.36);
+        float reach = 1.0 / (0.35 + corner.x) + 0.8 / (0.45 + corner.y) - 1.15;
+        float grain = 0.6 * noise(at * 3.0) + 0.4 * noise(vec2(at.x + at.y, at.x - at.y) * 9.0);
+        float ice = smoothstep(0.45, 1.5, reach * (0.55 + grain));
+        float fern = 0.7 + 0.3 * step(0.5, noise(vec2(at.x * 2.0 + at.y, at.y * 2.0 - at.x) * 7.0));
+        c = over(vec4(mix(vec3(0.86, 0.93, 1.0), vec3(0.42, 0.5, 0.72), night), 0.62 * ice * fern * frost), c);
+      }
+      gl_FragColor = c;
+    }`,
+});
+// Tall enough for a phone, which sees much further up.
+const glazing = panel(room, pane, 0, 11.35, -1.7, 11.44, 20);
 // Snow gathers on the outer half of the frame, a little unevenly.
 const ledgeSnow = group(windowFrame);
 const settled = new T.MeshLambertMaterial({ color: 0xf1f5ff });
@@ -1900,25 +2090,9 @@ for (const button of document.querySelectorAll(".secret"))
     requestDraw();
   };
 // Objects that open respond a little to the pointer or keyboard focus.
-// Those not opened yet also sparkle now and then.
+// They also sparkle now and then, on every visit.
 const hints = { projects: 0, about: 0, stats: 0 };
 const pointed = new Set();
-let found = [];
-try {
-  found = (localStorage.getItem("desk-found") || "").split(" ");
-} catch {
-  // Without storage the sparkles return on the next visit.
-}
-document.addEventListener("inspect", ({ detail: id }) => {
-  if (!id || found.includes(id)) return;
-  document.querySelector(`.sparkle[data-prop=${id}]`)?.classList.remove("sparkle");
-  found.push(id);
-  try {
-    localStorage.setItem("desk-found", found.join(" ").trim());
-  } catch {
-    // The sparkle still stops for this visit.
-  }
-});
 // Places on each object that could catch the light, in percent.
 const facets = {
   projects: [[84, 14], [16, 20], [82, 76]],
@@ -1929,10 +2103,9 @@ const between = (low, high) => low + Math.random() * (high - low);
 let lastGlint = "";
 function glint() {
   const waiting = [...document.querySelectorAll(".sparkle")];
-  if (!waiting.length) return;
   // Take turns in no fixed order, one object at a time.
   const ready = waiting.filter(({ dataset: { prop } }) =>
-    !pointed.has(prop) && (prop !== lastGlint || waiting.length === 1));
+    !pointed.has(prop) && prop !== lastGlint);
   const button = ready[Math.floor(Math.random() * ready.length)];
   if (button && !flight && !document.hidden) {
     const { prop } = button.dataset;
@@ -1970,7 +2143,7 @@ function prop(g, id, w, h, y) {
   const b = document.createElement("button");
   b.className = "spot";
   b.dataset.prop = id;
-  if (!found.includes(id)) b.classList.add("sparkle");
+  b.classList.add("sparkle");
   b.title = {
     projects: "Projects",
     stats: "My Chicago train rides",
@@ -2014,7 +2187,7 @@ merge(journalPen);
 merge(journal, [journalPage]);
 merge(deskLamp);
 merge(mug, steam);
-merge(room, [pass, mugShadow]);
+merge(room, [pass, mugShadow, glazing]);
 let bounce = -1;
 coffee.addEventListener("coffeestart", () => (bounce = elapsed));
 const outside = document.querySelector("#outside"),
@@ -2559,7 +2732,7 @@ const mask = new T.Mesh(new T.PlaneGeometry(2.45, 1.78), new T.ShaderMaterial({
 mask.frustumCulled = false;
 mask.renderOrder = -1;
 skyline.add(mask);
-let coveredRows = 0;
+let coveredRows = 0, coveredSides = 0;
 function resize() {
   intervals.length = 0;
   trial = null;
@@ -2642,6 +2815,16 @@ function resize() {
   coveredRows = back.x >= 1
     ? Math.max(0, Math.floor((back.y + 1) * innerHeight / 2) - 2)
     : 0;
+  // The walls hide the city beyond the window, so leave that undrawn too.
+  const reach = Math.max(...[1.3, 7.5].map((y) =>
+    new T.Vector3(6.1, y, -1.75).applyMatrix4(room.matrixWorld).project(cam).x));
+  coveredSides = Math.max(0, Math.floor((1 - reach) * innerWidth / 2) - 2);
+  // Mirror the lamp in the glass and find where the desk view meets it.
+  const { x: lampX } = deskLamp.position, lampSize = deskLamp.scale.x;
+  const eye = cam.position.clone().applyMatrix4(room.matrixWorld.clone().invert());
+  const bulbY = 1 + 1.6 * lampSize, bulbX = lampX - 0.44 * lampSize;
+  const toGlass = (eye.z + 1.7) / (eye.z + 1.7 + deskLamp.position.z + 1.7);
+  pane.uniforms.lampAt.value.set(eye.x + (bulbX - eye.x) * toGlass, eye.y + (bulbY - eye.y) * toGlass);
   for (const { button, object, w, h, exterior } of targets) {
     const p = object
       .getWorldPosition(new T.Vector3())
@@ -2737,6 +2920,9 @@ function frame(now) {
   light.intensity = lit ? (5 + night * 3) * lampScale ** 2 : 0;
   glassShade.color.set(lit ? 0xffffff : 0x94a4ab);
   bulb.color.set(lit ? 0xffec9a : 0x544134);
+  pane.uniforms.night.value = night;
+  pane.uniforms.lampOn.value = lit ? 1 : 0;
+  pane.uniforms.time.value = elapsed;
   const note = message.classList.contains("revealed")
     ? message.textContent
     : "";
@@ -2761,15 +2947,15 @@ function frame(now) {
     steam[i].position.set(0.095 * Math.sin(8 * p + i), 0.62 + p * 0.62, 0);
     steam[i].material.opacity = 0.19 * Math.sin(p * Math.PI);
   }
-  const phase = (elapsed + 1.5) % 34,
-    progress = (phase % 17) / 8.6;
-  const direction = phase < 17 ? 1 : -1;
+  // A train every 20 seconds, taking 12 to cross, in alternating directions.
+  const pass = Math.floor((elapsed + 2) / 20),
+    progress = ((elapsed + 2) % 20) / 12;
+  const direction = pass % 2 ? -1 : 1;
   const run = Math.max(31, 14 * home.aspect + 4);
   train.position.x = (progress * (2 * run + carPitch * 6 * trainScale) - run) * direction;
-  if (train.scale.x !== direction * trainScale) {
+  if (pass !== lastPass) {
     train.scale.x = direction * trainScale;
-    for (const { face, sides } of trainSides)
-      face.material = sides[direction === 1 ? 0 : 1];
+    dressTrain(pass, direction);
   }
   train.visible = progress < 1;
   reflectTrain(direction);
@@ -2787,9 +2973,10 @@ function frame(now) {
   if (exterior) {
     drawExterior(paused);
     mask.visible = !flight;
-    const clip = !flight && coveredRows > 0;
+    const clip = !flight && coveredRows + coveredSides > 0;
     if (clip) {
-      renderer.setScissor(0, coveredRows, innerWidth, innerHeight - coveredRows);
+      renderer.setScissor(coveredSides, coveredRows,
+        innerWidth - 2 * coveredSides, innerHeight - coveredRows);
       renderer.setScissorTest(true);
     }
     renderer.render(skyline, cityCam);

@@ -151,7 +151,7 @@ canvas {
 .spot {
   transform: translate(-50%, -50%);
 }
-/* A glint marks each object not yet opened. The script varies each one. */
+/* A glint marks each object that opens. The script varies each one. */
 .sparkle:before,
 .sparkle:after {
   content: "";

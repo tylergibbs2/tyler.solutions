@@ -7,12 +7,18 @@ and navigation remain available if the renderer cannot start.
 - `js/office3d.js` constructs the room and city, including the train and water taxi. Geometry uses Y up. The camera looks down the negative Z axis. The resize handler adjusts framing and projects the interactive objects onto HTML buttons. Keep the buttons outside the animated scene container.
 - `js/river.js` builds the bascule bridge, riverbanks and walkways.
 - `js/skyline.js` builds four buildings in older Chicago styles among the plain blocks. Make walls with `wall()`, which keeps every window the same size and joins the shared atlas.
+- `js/street.js` runs the traffic and the people. Cars follow their own pace and slow behind each other. `dress()` picks clothes for the season and rain, and each car or person who leaves the view is replaced by a different one.
+- `js/liveries.js` paints the advertising wraps for the train. `dressTrain()` puts one on a random car each pass and shows them all before repeating.
 - `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain, summer clear skies with occasional rain, and autumn falling leaves.
 - `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs, their addresses (`#projects`, `#about`, `#stats`) and CTA history.
 
 ## Seasons
 
 Each season sets the tree and planter colors in `js/river.js`. Trees are placed by hand in `planting`. The same trees stand all year. Only their colors and the snow change. `park()` lays the lawn, paths, beds and benches, and the walkers there follow `wander()`. Spring adds petals to the ground and autumn adds leaves. In winter `dust()` whitens upward faces inside the existing outdoor shaders, so ground and tree snow adds no draws. The same shader adds the worn patches, flecks and paving joints that keep the ground from looking flat, and a fraction added to a material slot (`userData.tone`) shifts the color of single leaf clumps. Snow that has to stand proud of an edge (the train roof, bridge railing and window ledge) uses meshes that are hidden the rest of the year.
+
+## Window
+
+The `pane` shader draws the glare, the lamp reflected at night, rain on the glass and winter frost in one pass. The walls, drapes and pictures beside the window hide the ends of the city on wide screens, and `coveredSides` skips drawing the city behind them.
 
 ## Drawing
 
@@ -30,7 +36,7 @@ The render loop sleeps in hidden tabs, when paused, and after a reading view set
 
 ## Checks
 
-Open each object and return with the Desk button, Escape and the browser's Back button, then load each address directly. Each object sparkles now and then until it has been opened, except while it is hovered. `desk-found` in local storage remembers which. Clear it to see them again. The moon follows the real lunar phase, so check a few dates at night.
+Open each object and return with the Desk button, Escape and the browser's Back button, then load each address directly. The monitor, notebook and card sparkle now and then on every visit, except while hovered. The moon follows the real lunar phase, so check a few dates at night.
 
 Check portrait and landscape after changing the camera. Click the monitor, book and pass, and try the keyboard navigation. Toggle the lamp and tap the mug. Click the Willis Tower and Hancock Center to illuminate their windows, and the river to call the taxi. Each tower lights from the street up, then pulses its red beacons. It runs for nine seconds and the taxi for twelve. Repeated clicks during an effect are ignored. Pausing shows the effect in a static pose until motion resumes.
 

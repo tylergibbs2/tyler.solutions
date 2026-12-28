@@ -288,6 +288,7 @@ const weather = (() => {
         skyX,
         moonlight,
         snow: mode === "Snow",
+        rain: mode === "Rain",
         clouds: mode === "Rain" ? 0.85 : mode === "Snow" ? 0.62 : 0,
       };
     },
