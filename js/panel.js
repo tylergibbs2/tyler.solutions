@@ -60,8 +60,9 @@ function build(cues, liveries) {
     if (weather.exterior.rain) weather.ask({ mode: "Clear" });
   }
   function night() {
-    dry();
     if (weather.exterior.night < 0.7) setHour(21);
+    // The evening can have weather of its own, so look again after the jump.
+    dry();
   }
   // Go to that day at this time of day, unless it has a better one. That one
   // isn't carried over to the next day picked.
@@ -78,8 +79,8 @@ function build(cues, liveries) {
     if (borrowed) setHour(day[2]);
   }
   function daytime() {
-    dry();
     if (weather.exterior.night > 0.1) setHour(13);
+    dry();
   }
   const slider = (label, max, step, act) => {
     const value = el("b");

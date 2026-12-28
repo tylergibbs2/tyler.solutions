@@ -3740,7 +3740,7 @@ function frame(now) {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=5").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=6").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();
