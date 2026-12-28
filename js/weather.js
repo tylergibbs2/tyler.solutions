@@ -42,7 +42,8 @@ const weather = (() => {
     darkness = night;
     const w = innerWidth,
       h = innerHeight,
-      density = Math.min(devicePixelRatio, 2);
+      // Sharper than the screen, since the window can be seen from closer.
+      density = Math.min(devicePixelRatio * 1.5, 2.5);
     surface.width = w * density;
     surface.height = h * density;
     sky.scale(density, density);

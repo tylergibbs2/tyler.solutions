@@ -27,7 +27,7 @@ const clouds = (() => {
     return { tall, lumps };
   }
   function draw(cloud) {
-    const { canvas, form, size, kind } = cloud, density = Math.min(devicePixelRatio, 2);
+    const { canvas, form, size, kind } = cloud, density = Math.min(devicePixelRatio * 1.5, 2.5);
     const tall = (form.tall + 0.04) * size;
     canvas.width = Math.ceil(size * density);
     canvas.height = Math.ceil(tall * density);

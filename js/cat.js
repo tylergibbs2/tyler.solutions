@@ -86,6 +86,10 @@ export function buildCat({ T, gather, room, cam }) {
       o.scale.setScalar(tall ? 1.15 : portrait ? 0.95 : 0.86);
       o.position.set(tall ? 1.42 : portrait ? 1.2 : 1.06, 1.262, -1.4);
       room.updateMatrixWorld();
+      this.aim();
+    },
+    // Where its head is on the screen.
+    aim() {
       const p = head.getWorldPosition(new T.Vector3()).project(cam);
       eye.x = (p.x + 1) * innerWidth / 2;
       eye.y = (1 - p.y) * innerHeight / 2;

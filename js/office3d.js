@@ -11,7 +11,7 @@ import {
   buildHat, buildLanterns, buildMenorah, buildNote, buildPie, buildPiPie, buildPumpkin, buildShip, buildSword, buildTangerines, buildTree, gather,
 } from "./holidays.js?v=11";
 import { backdrops, rainWindows } from "./backdrops.js?v=2";
-import { buildCat } from "./cat.js?v=4";
+import { buildCat } from "./cat.js?v=5";
 import { buildFrog } from "./frog.js?v=3";
 import { buildPigeon } from "./pigeon.js?v=4";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
@@ -34,6 +34,8 @@ const group = (parent = world, x = 0, y = 0, z = 0) => {
 const cues = {};
 const city = group(),
   room = group();
+// The desk and everything on it, which drops out of the way of the window.
+const table = group(room);
 const cube = new T.BoxGeometry(),
   materials = new Map();
 function mesh(parent, geo, m, x, y, z) {
@@ -1906,7 +1908,9 @@ for (let i = 0; i < 40; i++) {
 }
 merge(ledgeSnow);
 // Solid backing under the seams and behind the sill, including grazing views.
-box(room, 0x351b1b, 0, 0.78, 3.5, 22, 0.4, 10.7);
+const underside = box(room, 0x351b1b, 0, 0.78, 3.5, 22, 0.4, 10.7);
+// The wall below the sill, seen only while the desk is dropping away.
+box(room, 0x3a2016, 0, -3.4, -1.55, 22, 8.4, 0.4);
 box(room, 0x371d1b, 0, 0.93, -1.53, 22, 0.45, 0.52);
 for (let i = 0; i < 28; i++)
   box(room, wood, 0, 0.89, -1.18 + i * 0.35, 22, 0.22, 0.344);
@@ -1933,7 +1937,7 @@ function shadowPaint(rectangular = false) {
 }
 // These fade on their own, so each needs its own material.
 function shadow(x, z, w, d) {
-  const o = panel(room, shadowPaint(), x, 1.003, z, w, d);
+  const o = panel(table, shadowPaint(), x, 1.003, z, w, d);
   o.rotation.x = -Math.PI / 2;
   return o;
 }
@@ -2549,7 +2553,10 @@ merge(deskLamp);
 const lampParts = deskLamp.children.filter((o) => o.isMesh);
 merge(brew);
 merge(mug, steam);
-merge(room, [pass, mugShadow, glazing]);
+for (const o of [...room.children])
+  if ((o.isGroup && o !== windowFrame && o !== table) || o.material === walnut || o === underside) table.add(o);
+merge(table, [pass, mugShadow]);
+merge(room, [glazing, table]);
 // Built after the merge, since the bird moves on its own.
 const pigeon = buildPigeon({
   T, renderer, world, room, cam, requestDraw,
@@ -2606,7 +2613,7 @@ function decorate() {
     treat = decorations[festive] ??= treats[festive]({ T, texture });
     const { object, wide, size, middle } = treat;
     if (!object.parent) {
-      room.add(object);
+      table.add(object);
       contact(object, wide, wide);
       if (size) target(treatButton, group(object, 0, middle, 0), ...size);
     }
@@ -2636,8 +2643,8 @@ function decorate() {
           [pc, -0.12, 2.2, 0.73, 0.3, 0.26],
           [mug, -0.05, 0.36, 0.275, 0.105, 0.09, 0, -0.18],
           [shade, 0, -0.05, 0.385, 0.17, 0.14, 0.05],
-          [room, -3.76, 1.36, 0.89, 0.14, 0.12, 0.17, 0.48],
-          [room, 3.5, 1.7, 2.06, 0.2, 0.17],
+          [table, -3.76, 1.36, 0.89, 0.14, 0.12, 0.17, 0.48],
+          [table, 3.5, 1.7, 2.06, 0.2, 0.17],
         ] }),
       };
     }
@@ -2675,7 +2682,8 @@ cues.fireworks = () => setOff().show();
 // Where the moon is painted, as a place at some distance in the city.
 const sightLine = new T.Vector3();
 function moonAt(far) {
-  sightLine.set(2 * 0.56 - 1, 1 - 2 * 0.177, 0.5).unproject(cityCam).sub(cityCam.position);
+  const { zoom, focus } = nearness;
+  sightLine.set(2 * 0.06 * zoom, 1 - 2 * (focus + (0.177 - focus) * zoom), 0.5).unproject(cityCam).sub(cityCam.position);
   sightLine.multiplyScalar((far * city.scale.x - cityCam.position.z) / sightLine.z).add(cityCam.position);
   return sightLine.sub(city.position).divideScalar(city.scale.x);
 }
@@ -3286,6 +3294,62 @@ function turnCard(t) {
 const actions = { projects: terminal, about: turnPage, stats: turnCard };
 const home = cam.clone();
 let flight = null;
+// Leaning in to the window. lean runs from 0 at the desk to 1 up close, toward
+// leaning. The whole view is enlarged about one point, so the room, the city
+// and the painted sky stay lined up, and the desk drops out of the frame.
+let lean = 0, leaning = 0, full = { zoom: 1, focus: 0 }, drop = 3, cardRest = 0;
+const nearness = { zoom: 1, focus: 0 };
+const skyLayers = [document.querySelector("#sky"), clouds.layer];
+const deskButton = document.querySelector("#desk");
+function aimRain() {
+  const { zoom, focus } = nearness;
+  ctx.setTransform(density * zoom, 0, 0, density * zoom,
+    density * innerWidth * 0.5 * (1 - zoom), density * innerHeight * focus * (1 - zoom));
+}
+// Point both cameras and the painted layers. panned is for views of the desk.
+function aim() {
+  const near = T.MathUtils.smootherstep(lean, 0, 1);
+  const zoom = nearness.zoom = 1 + (full.zoom - 1) * near, { focus } = full;
+  nearness.focus = focus;
+  const w = innerWidth, h = innerHeight, x = w * 0.5 * (1 - 1 / zoom), y = h * focus * (1 - 1 / zoom);
+  cityCam.setViewOffset(w, h, x, h * (0.235 + panned) + y, w / zoom, h / zoom);
+  if (zoom > 1) cam.setViewOffset(w, h, x, y, w / zoom, h / zoom);
+  else if (cam.view?.enabled) cam.clearViewOffset();
+  const down = h * (focus * (1 - zoom) - panned * zoom);
+  for (const { style } of skyLayers)
+    style.transform = zoom > 1 || panned
+      ? `translate(${w * 0.5 * (1 - zoom)}px, ${down}px) scale(${zoom})` : "";
+  outside.style.transform = panned ? `translateY(${-panned * zoom * 100}%)` : "";
+  aimRain();
+  table.position.set(0, -drop * near, 2 * near);
+  cardPivot.position.y = cardRest - drop * near * room.scale.x;
+  for (const { button, exterior, spot } of targets)
+    if (exterior && spot)
+      Object.assign(button.style, {
+        left: w * 0.5 + (spot.x - w * 0.5) * zoom + "px", top: h * focus + (spot.y - h * focus) * zoom + "px",
+        width: spot.w * zoom + "px", height: spot.h * zoom + "px",
+      });
+}
+function leanTo(goal) {
+  if (goal && (flight || dialog.open)) return;
+  if (leaning === goal) return;
+  leaning = goal;
+  document.body.classList.toggle("leaning", goal === 1);
+  deskButton.hidden = !goal;
+  requestDraw();
+}
+function moveIn(dt, paused) {
+  if (lean === leaning) return;
+  lean = paused ? leaning : leaning ? Math.min(1, lean + dt / 1.05) : Math.max(0, lean - dt / 0.85);
+  aim();
+  sun.shadow.needsUpdate = true;
+  if (lean !== leaning) return;
+  // The animals on the sill keep an eye on where they are on the screen.
+  world.updateMatrixWorld();
+  pigeon.place(...proportions);
+  guest?.aim?.();
+}
+cues.window = () => leanTo(leaning ? 0 : 1);
 function destination(id) {
   const plane = surfaces[id],
     m = plane.matrixWorld;
@@ -3400,6 +3464,11 @@ function requestView(id) {
     inkReady = false;
     // Coming from another object, start from wherever the camera is.
     const from = flight ? cam.clone() : home;
+    // Work out the way there from where the desk belongs.
+    leanTo(0);
+    const { x, y, z } = table.position;
+    table.position.set(0, 0, 0);
+    table.updateWorldMatrix(true, true);
     flight = {
       id,
       path: framePath(id, from),
@@ -3409,6 +3478,8 @@ function requestView(id) {
       opening: true,
       total: actionStart(id) + actionDuration[id],
     };
+    table.position.set(x, y, z);
+    table.updateWorldMatrix(true, true);
     document.body.classList.add("inspecting");
     dialog.style.visibility = "hidden";
   } else if (flight) {
@@ -3481,19 +3552,10 @@ function fly(now) {
   // top of the frame while the windowsill moves up.
   {
     const { panFrom, panTo } = path;
-    const shift = panned = panTo >= panFrom
+    panned = panTo >= panFrom
       ? Math.max(panFrom, Math.min(panTo, f * 1.2))
       : Math.max(panTo, Math.min(panFrom, (1 - f) * 1.2));
-    cityCam.setViewOffset(
-      innerWidth,
-      innerHeight,
-      0,
-      innerHeight * (0.235 + shift),
-      innerWidth,
-      innerHeight,
-    );
-    document.querySelector("#sky").style.transform = clouds.layer.style.transform = outside.style.transform =
-      shift ? "translateY(" + -shift * 100 + "%)" : "";
+    aim();
   }
   const zoom = to.portraitCard ? smooth(t, 0.03, 1) : f;
   cam.fov = T.MathUtils.lerp(path.from.fov, to.fov, zoom);
@@ -3534,7 +3596,7 @@ function resizeCanvases() {
   renderer.setSize(innerWidth, innerHeight);
   outside.width = innerWidth * density;
   outside.height = innerHeight * density;
-  ctx.setTransform(density, 0, 0, density, 0, 0);
+  aimRain();
 }
 // Target a 60 Hz frame. A trimmed mean catches regularly missed frames
 // without treating a single shader compile or GC pause as sustained load.
@@ -3585,17 +3647,20 @@ const mask = new T.Mesh(new T.PlaneGeometry(2.45, 1.78), new T.ShaderMaterial({
 mask.frustumCulled = false;
 mask.renderOrder = -1;
 skyline.add(mask);
-let coveredRows = 0, coveredSides = 0;
+let coveredRows = 0, coveredSides = 0, proportions = [false, false], windowFoot = 0.65;
 function resize() {
   intervals.length = 0;
   trial = null;
   retryAt = 0;
+  if (cam.view) cam.clearViewOffset();
+  table.position.set(0, 0, 0);
   cam.position.copy(home.position);
   cam.quaternion.copy(home.quaternion);
   const a = innerWidth / innerHeight,
     s = Math.min(1, a / 1.52);
   const portrait = a < 1.05;
   const tall = a < 0.65;
+  proportions = [tall, portrait];
   const zoom = portrait ? Math.min(1.8, 1.05 / a) : 1;
   cam.fov = (2 * Math.atan(0.425 * zoom) * 180) / Math.PI;
   cam.aspect = a;
@@ -3670,6 +3735,7 @@ function resize() {
   cardShadow.position.z = pass.position.z;
   cardShadow.position.x = pass.position.x;
   pass.getWorldPosition(cardPivot.position);
+  cardRest = cardPivot.position.y;
   cardPivot.rotation.y = pass.rotation.y;
   cardFaces.scale.setScalar(room.scale.x * pass.scale.x);
 
@@ -3689,6 +3755,15 @@ function resize() {
   coveredRows = back.x >= 1
     ? Math.max(0, Math.floor((back.y + 1) * innerHeight / 2) - 2)
     : 0;
+  // Up close the sill is near the foot of the frame and the antennas at the top.
+  const sill = (1 - back.y) / 2, top = new T.Box3().setFromObject(landmarks[0][0]).max;
+  top.set(landmarks[0][1] * city.scale.x, top.y, -11 * city.scale.x).project(cityCam);
+  const peak = Math.max(0.02, (1 - top.y) / 2);
+  const foot = portrait ? 0.95 : 0.91;
+  const nearer = T.MathUtils.clamp((foot - (portrait ? 0.07 : 0.004)) / (sill - peak), 1.25, 1.9);
+  full = { zoom: nearer, focus: T.MathUtils.clamp((sill * nearer - foot) / (nearer - 1), 0, 1) };
+  windowFoot = sill;
+  drop = 2.2 * pc.scale.y + 1.1;
   // The walls hide the city beyond the window, so leave that undrawn too.
   const reach = Math.max(...[1.3, 7.5].map((y) =>
     new T.Vector3(6.1, y, -1.75).applyMatrix4(room.matrixWorld).project(cam).x));
@@ -3700,7 +3775,8 @@ function resize() {
   const bulbY = 1 + above * lampSize, bulbX = lampX + aside * lampSize;
   const toGlass = (eye.z + 1.7) / (eye.z + 1.7 + deskLamp.position.z + 1.7);
   pane.uniforms.lampAt.value.set(eye.x + (bulbX - eye.x) * toGlass, eye.y + (bulbY - eye.y) * toGlass);
-  for (const { button, object, w, h, exterior } of targets) {
+  for (const place of targets) {
+    const { button, object, w, h, exterior } = place;
     const p = object
       .getWorldPosition(new T.Vector3())
       .project(exterior ? cityCam : cam);
@@ -3710,11 +3786,13 @@ function resize() {
         zoom /
         (0.85 * (7 - object.getWorldPosition(new T.Vector3()).z));
     const size = object.getWorldScale(new T.Vector3());
+    place.spot = {
+      x: (p.x + 1) * innerWidth / 2, y: (1 - p.y) * innerHeight / 2,
+      w: Math.max(48, w * scale * size.x), h: Math.max(48, h * scale * size.y),
+    };
     Object.assign(button.style, {
-      left: (p.x + 1) * 50 + "%",
-      top: (1 - p.y) * 50 + "%",
-      width: Math.max(48, w * scale * size.x) + "px",
-      height: Math.max(48, h * scale * size.y) + "px",
+      left: place.spot.x + "px", top: place.spot.y + "px",
+      width: place.spot.w + "px", height: place.spot.h + "px",
     });
   }
   if (flight) {
@@ -3722,6 +3800,12 @@ function resize() {
     flight.path = framePath(flight.id);
     flight.direct = true;
     flight.progress = null;
+  }
+  aim();
+  if (lean) {
+    world.updateMatrixWorld();
+    pigeon.place(tall, portrait);
+    guest?.aim?.();
   }
   requestDraw();
 }
@@ -3783,6 +3867,7 @@ function frame(now) {
   const dt = previous ? Math.min((now - previous) / 1000, 0.08) : 0;
   previous = resting ? 0 : now;
   if (!paused) elapsed += dt;
+  moveIn(dt, paused);
   if (exterior) {
     if (!paused) rippleWater(elapsed);
     river.walk(elapsed);
@@ -3806,7 +3891,7 @@ function frame(now) {
   glassShade.color.set(lit ? 0xffffff : 0x94a4ab);
   bulb.color.set(lit ? 0xffec9a : 0x544134);
   pane.uniforms.night.value = night;
-  pane.uniforms.lampOn.value = lit ? 1 : 0;
+  pane.uniforms.lampOn.value = lit ? 1 - lean : 0;
   pane.uniforms.time.value = elapsed;
   const note = message.classList.contains("revealed")
     ? message.textContent
@@ -3918,8 +4003,8 @@ function frame(now) {
         half, style);
     }
     drawExterior(paused);
-    mask.visible = !flight;
-    const clip = !flight && coveredRows + coveredSides > 0;
+    mask.visible = !flight && !lean;
+    const clip = !flight && !lean && coveredRows + coveredSides > 0;
     if (clip) {
       renderer.setScissor(coveredSides, coveredRows,
         innerWidth - 2 * coveredSides, innerHeight - coveredRows);
@@ -3939,13 +4024,59 @@ function frame(now) {
   if (!resting || lifting) requestDraw();
 }
 
+// Ways in to the window and back: the wheel, a click on bare glass, or a pinch.
+{
+  const main = document.querySelector("main");
+  let rolled = 0, rolledAt = 0;
+  main.addEventListener("wheel", ({ deltaX, deltaY, deltaMode, ctrlKey, metaKey, timeStamp }) => {
+    // With Ctrl held, or a pinch on a trackpad, the page itself zooms.
+    if (ctrlKey || metaKey || Math.abs(deltaX) > Math.abs(deltaY)) return;
+    // Add up small steps, so that a trackpad coasting to a stop does nothing.
+    if (timeStamp - rolledAt > 250 || rolled * deltaY < 0) rolled = 0;
+    rolledAt = timeStamp;
+    rolled += deltaY * [1, 30, 300][deltaMode];
+    if (Math.abs(rolled) > 55) leanTo(rolled < 0 ? 1 : 0);
+  }, { passive: true });
+  const line = new T.Raycaster(), point = new T.Vector2();
+  const shown = (o) => !o || (o.visible && shown(o.parent));
+  main.addEventListener("click", ({ clientX, clientY, pointerType, target }) => {
+    if (pointerType !== "mouse" || leaning || flight || target.closest("button")) return;
+    line.setFromCamera(point.set((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), cam);
+    const first = line.intersectObject(world, true).find(({ object }) => object === glazing ||
+      (![object.material].flat()[0].transparent && shown(object)));
+    if (first?.object === glazing) leanTo(1);
+  });
+  let apart = 0;
+  const spread = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  main.addEventListener("touchstart", ({ touches }) => {
+    // Only on the window, and not while the page itself is zoomed.
+    const foot = innerHeight * (leaning ? 1 : windowFoot);
+    apart = touches.length === 2 && (window.visualViewport?.scale ?? 1) < 1.01 &&
+      [...touches].every(({ clientY }) => clientY < foot) ? spread(touches) : 0;
+  }, { passive: true });
+  main.addEventListener("touchmove", (event) => {
+    if (!apart || event.touches.length !== 2) return;
+    if (event.cancelable) event.preventDefault();
+    const by = spread(event.touches) / apart;
+    if (by > 1.12) leanTo(1);
+    else if (by < 0.89) leanTo(0);
+  }, { passive: false });
+  main.addEventListener("touchend", ({ touches }) => {
+    if (touches.length < 2) apart = 0;
+  });
+  deskButton.onclick = () => leanTo(0);
+  document.addEventListener("keydown", ({ key, target }) => {
+    if (key === "Escape" && leaning && !dialog.open && !target.closest?.(".panel")) leanTo(0);
+  });
+}
+
 // The Konami code opens a panel that can bring on anything in the scene. On a
 // touch screen, swipe the eight directions. It loads the first time it is used.
 {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=11").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=12").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();

@@ -33,6 +33,10 @@ The `pane` shader draws the glare, the lamp reflected at night, rain on the glas
 
 `streetLamps()` in `js/river.js` lights the lamps along the walks one at a time over about five minutes at dusk. Each has a number, kept in the `sway` attribute of its parts, and the shader reads how bright it is. The same shader draws the figure that passes the bridge house windows at night. `cool()` in `js/office3d.js` thins the steam over four minutes and lowers the coffee over ten, until the mug is tapped.
 
+## At the window
+
+Scrolling up, a click on bare glass or a pinch leans in (`leanTo()`). `aim()` enlarges the room, the city and the painted layers about the same point, which keeps them lined up, and lowers `table`, the group with the desk and all that stands on it. Anything new on the desk goes in `table`, and on the window side in `room`.
+
 ## Moving between views
 
 Opening one object from another (`switchview`) puts the first away with the camera held still, then flies directly to the second. Only leaving for the desk passes through the home pose.

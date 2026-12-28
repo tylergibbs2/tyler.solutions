@@ -153,6 +153,7 @@ function build(cues, liveries) {
   };
 
   // ---------- The desk
+  const windowKey = press("Window view", () => cues.window(), "Or scroll up over the window");
   const lampKey = press("Lamp", () => lamp.click());
   const soundKey = press("Sound", () => sound.click());
   const motionKey = press("Motion", () => motion.click());
@@ -163,6 +164,7 @@ function build(cues, liveries) {
   const body = el("div", { className: "body" },
     set("Time and weather", time.row, row(...seasonKeys), row(...skyKeys), moon.row, row(iceKey, cloudKey)),
     set("City", row(
+      windowKey,
       press("Gust of wind", run(cues.gust, "Here it comes")),
       press("Dog walker", run(cues.dog, "On the right-hand path")),
       press("Window washers", run(() => { daytime(); cues.washer(); }, "On a tall building")),
@@ -220,6 +222,7 @@ function build(cues, liveries) {
     skyKeys.forEach((key, i) => (key.ariaPressed = Object.values(skies)[i] === mode));
     special.value = holiday === "lanterns" ? "lunar" : holiday;
     iceKey.ariaPressed = weather.exterior.frozen;
+    windowKey.ariaPressed = document.body.classList.contains("leaning");
     lampKey.ariaPressed = lamp.ariaPressed;
     soundKey.ariaPressed = sound.ariaPressed;
     motionKey.ariaPressed = !document.body.classList.contains("paused");
