@@ -1,5 +1,6 @@
 import { buildRiver } from "./river.js?v=12";
 import { buildClassics } from "./skyline.js?v=1";
+import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
@@ -461,6 +462,9 @@ function packFacades(root) {
   facades.push(atlas);
 }
 const landmarks = [];
+const underDeck = new T.Plane(),
+  aboveDeck = new T.Plane();
+renderer.localClippingEnabled = true;
 function frameBuildings(a) {
   const t = Math.max(0, Math.min(1, (1.15 - a) / 0.7));
   for (const [object, x, offset] of landmarks) {
@@ -715,9 +719,10 @@ function packTower(walls) {
   };
 }
 
+const messageTime = 14;
 // Tower lights climb from behind the bridge to the roof, then set off the
 // beacons. They fall back the same way before the effect ends.
-const climb = (time) => Math.min(1.5 + time * 6.5, (9 - time) * 9);
+const climb = (time) => Math.min(1.5 + time * 6.5, (messageTime - time) * 9);
 function redGlow(stops) {
   const material = texture(128, 128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -755,7 +760,7 @@ function beacons(g, xs, y, height) {
   ]), (xs[0] + xs[1]) / 2, y + 1.7, 1.5, 1, 1);
   const start = (height - 1.5) / 6.5;
   function update(time) {
-    const on = time > start && time < 8.3;
+    const on = time > start && time < messageTime - 0.7;
     flare.visible = wave.visible = on;
     if (!on) {
       tip.color.copy(idle);
@@ -764,14 +769,119 @@ function beacons(g, xs, y, height) {
     // A quick rise and slow fall, a little under once a second.
     const beat = ((time - start) % 1.15) / 1.15;
     const pulse = (beat < 0.12 ? beat / 0.12 : ((1 - beat) / 0.88) ** 1.5) *
-      Math.min(1, (8.3 - time) / 0.5);
+      Math.min(1, (messageTime - 0.7 - time) / 0.5);
     tip.color.copy(low).lerp(hot, pulse);
     halo.opacity = 0.8 * pulse;
     redMast.opacity = 0.1 + 0.55 * pulse;
     wave.material.opacity = 0.32 * pulse;
     wave.scale.setScalar(2.6 + 3.4 * Math.sqrt(beat));
   }
-  return { update, wave };
+  return { update, wave, start };
+}
+// The Hancock's upper floors play a game of falling blocks, one window to a
+// square. Every game is different, and runs until the player tops out.
+const blocks = [
+  null, "#4be8ff", "#ffe23d", "#c86bff", "#58f05c", "#ff4f4a", "#5b8dff", "#ffa02e",
+];
+blocks[FILLER] = "#c9c3d6";
+blocks[FLASH] = "#ffffff";
+const gameCols = 10;
+let gameLength = Infinity;
+function marquee(tiers, lower, beacon) {
+  // Tiers run from the top down, each with its own window canvas.
+  const rows = tiers.reduce((sum, { rows }) => sum + rows, 0);
+  const shared = lower[0].wall;
+  for (const tier of [...tiers, ...lower]) {
+    tier.lit = tier.wall.emissiveMap.image;
+    tier.base = document.createElement("canvas");
+    tier.base.width = tier.lit.width;
+    tier.base.height = tier.lit.height;
+    tier.base.getContext("2d").drawImage(tier.lit, 0, 0);
+  }
+  const brightness = 1.275;
+  let game = null, seed = 0, shown = "";
+  function paint(playing) {
+    // The tower shares one brightness, raised so the blocks show by day. Dim the
+    // windows to cancel that out, so the building itself looks no different.
+    const usual = playing ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
+    for (const { wall, lit, base } of [...tiers, ...lower]) {
+      const c = lit.getContext("2d");
+      c.fillStyle = "#000";
+      c.fillRect(0, 0, lit.width, lit.height);
+      c.globalAlpha = usual;
+      c.drawImage(base, 0, 0);
+      c.globalAlpha = 1;
+      wall.emissiveMap.needsUpdate = true;
+    }
+    if (!playing) return;
+    let above = 0;
+    for (const { lit, cols, rows } of tiers) {
+      const c = lit.getContext("2d");
+      const inset = (cols - gameCols) / 2;
+      for (let y = 0; y < rows; y++)
+        for (let x = 0; x < gameCols; x++) {
+          const cell = game.cells[(above + y) * gameCols + x];
+          if (!cell) continue;
+          c.fillStyle = blocks[cell];
+          c.fillRect((x + inset) * 8, y * 10, 7.5, 9.5);
+        }
+      above += rows;
+    }
+  }
+  return (time) => {
+    if (time < 0) {
+      if (game) paint(false);
+      game = null;
+      gameLength = Infinity;
+      shared.emissiveIntensity = windowGlow;
+      beacon.update(-1);
+      return;
+    }
+    if (!game || time < game.time - 0.5) {
+      // A game shown while motion is paused starts over when motion resumes.
+      if (!game) seed = Math.random();
+      game = createGame(gameCols, rows, seed);
+      shown = "";
+    }
+    game.advance(time);
+    if (game.over) gameLength = game.time;
+    shared.emissiveIntensity = brightness;
+    const frame = game.cells.join("") + windowGlow;
+    if (frame !== shown) {
+      shown = frame;
+      paint(true);
+    }
+    // The beacons pulse once for every clear and three times at the end.
+    const since = game.time - (game.ended ?? game.cleared);
+    beacon.update(since < (game.ended === null ? 1.14 : 3.4) ? beacon.start + 0.01 + since : -1);
+  };
+}
+// Chicago's towers spell out messages in their windows. This is the one that
+// greets Lollapalooza, with a line on each of the upper tiers.
+const letters = {
+  S: "111100111001111", T: "111010010010010", A: "010101111101101", Y: "101101111010010",
+  F: "111100110100100", E: "111100111100111", L: "100100100100111", O: "111101101101111",
+};
+const stripes = ["#ff2f4e", "#ff8a3c", "#ffe27a", "#38d66b", "#3f63ff", "#a04dff"];
+function paintMessage(c, text, cols, rows, count) {
+  const width = cols * 8;
+  const row = (y) => y >= rows - count;
+  // Dark windows all around, so nothing stray joins a letter.
+  c.fillStyle = "#000";
+  c.fillRect(0, 0, width, rows * 10);
+  for (const y of rows > 8 ? [0, 8] : [0])
+    if (row(y)) stripes.forEach((color, i) => {
+      c.fillStyle = color;
+      c.fillRect(width * (0.12 + i * 0.152) - 2, y * 10, 4, 10);
+    });
+  const across = text.length * 4 - 1;
+  const cell = Math.min(6, (width - 6) / across);
+  c.fillStyle = "#fff3b8";
+  [...text].forEach((letter, i) => [...letters[letter]].forEach((on, j) => {
+    const y = 2 + Math.floor(j / 3);
+    if (on === "1" && row(y))
+      c.fillRect((width - across * cell) / 2 + (i * 4 + j % 3) * cell, y * 10 + 1, cell, 8.5);
+  }));
 }
 function tower(key, x, levels) {
   const walls = [];
@@ -783,19 +893,28 @@ function tower(key, x, levels) {
   const height = levels.reduce((sum, tier) => sum + tier.h, 0);
   let y = 0;
   for (const level of levels) {
-    const { h, cols, rows } = level;
-    const wall = facade(cols, rows, willis ? "#1e2639" : "#222a40", 0.18);
+    const { h, cols, rows, planned = cols } = level;
+    const stone = willis ? "#1e2639" : "#222a40";
+    if (planned !== cols) skipFacade(planned, rows, 0.18);
+    const wall = planned === cols ? facade(cols, rows, stone, 0.18)
+      : apart(300 + cols, () => facade(cols, rows, stone, 0.18));
     walls.push(wall);
     towerTier(g, wall, level, y);
     const lit = wall.emissiveMap.image,
       ctx = lit.getContext("2d"),
-      base = ctx.getImageData(0, 0, lit.width, lit.height);
-    const pattern = Array.from({ length: rows * cols }, () => random());
+      base = document.createElement("canvas");
+    base.width = lit.width;
+    base.height = lit.height;
+    base.getContext("2d").drawImage(lit, 0, 0);
+    // The rest of the city was laid out from what follows these draws.
+    for (let i = 0; i < rows * planned; i++) random();
+    const text = [, "LOLLA", "SAFE", "STAY"][walls.length - 1];
     // Sweep up from the street, leaving the geometry untouched.
     const floor = y;
     let previous = -1;
-    lights.push((time) => {
-      if (time >= 0 && time < 9) wall.emissiveIntensity = 1.4;
+    if (willis) lights.push((time) => {
+      const on = time >= 0 && time < messageTime;
+      if (on) wall.emissiveIntensity = 1.4;
       else wall.emissiveIntensity = windowGlow;
       const count = Math.max(
         0,
@@ -806,15 +925,16 @@ function tower(key, x, levels) {
             : Math.ceil(((climb(time) - floor) * rows) / h),
         ),
       );
-      if (count === previous) return;
-      previous = count;
-      ctx.putImageData(base, 0, 0);
-      for (let j = (rows - count) * cols; j < rows * cols; j++) {
-        if (pattern[j] < 0.19) continue;
-        ctx.fillStyle = pattern[j] < 0.51 ? "#ffab3c" : "#fff3b8";
-        ctx.fillRect((j % cols) * 8 + 1, Math.floor(j / cols) * 10 + 2, 5, 5);
-      }
-      shadeReturn(lit, cols, 0.46);
+      const state = on ? count : -1;
+      if (state === previous) return;
+      previous = state;
+      // Turn the other windows down, so that only the message stands out.
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, lit.width, lit.height);
+      ctx.globalAlpha = on ? 0.3 * Math.min(1, windowGlow / 1.4) : 1;
+      ctx.drawImage(base, 0, 0);
+      ctx.globalAlpha = 1;
+      if (on && text) paintMessage(ctx, text, cols, rows, count);
       wall.emissiveMap.needsUpdate = true;
     });
     y += h;
@@ -825,7 +945,11 @@ function tower(key, x, levels) {
     box(g, mast, x, y + 1, 0, 0.056, 1.94, 0.056);
   }
   const beacon = beacons(g, masts, y, height);
-  lights.push(beacon.update);
+  if (willis) lights.push(beacon.update);
+  else {
+    const tiers = levels.map((level, i) => ({ ...level, wall: walls[i] }));
+    lights.push(marquee(tiers.slice(2).reverse(), tiers.slice(0, 2), beacon));
+  }
   target(
     "[data-effect=" + key + "]",
     group(g, 0, y * 0.67, 0),
@@ -835,6 +959,12 @@ function tower(key, x, levels) {
   );
   packTower(walls);
   merge(g, [beacon.wave]);
+  for (const part of g.children) {
+    if (!part.isMesh || part === beacon.wave) continue;
+    // The trim shares its material with the bridge, so give the tower a copy.
+    if (!walls.includes(part.material)) part.material = part.material.clone();
+    part.material.clippingPlanes = [underDeck];
+  }
   return lights;
 }
 const towers = {
@@ -847,10 +977,14 @@ const towers = {
   ].map(([cols, rows, shift, sideCols]) => ({
     cols, rows, shift, sideCols, h: rows * 0.26 + 0.2,
   }))),
-  hancock: tower("hancock", 10.1, [3.05, 2.78, 2.51, 2.24, 1.97].map((w) => ({
-    w, h: 2.16, shift: 0, taper: 0.27, rows: 8,
-    cols: Math.round(w * 5), sideCols: 8,
-  }))),
+  // The upper three tiers have an even number of columns, so that a game ten
+  // windows wide lines up from one to the next. planned is the number the rest
+  // of the city was laid out around.
+  hancock: tower("hancock", 10.1, [[3.05], [2.78], [2.51, 12], [2.24, 10], [1.97]].map(
+    ([w, cols]) => ({
+      w, h: 2.16, shift: 0, taper: 0.27, rows: 8,
+      cols: cols ?? Math.round(w * 5), planned: Math.round(w * 5), sideCols: 8,
+    }))),
 };
 const water = texture(1024, 768, (c) => {
   // The far reach under the bridge. It has its own sequence, so the water in
@@ -947,7 +1081,8 @@ function rippleWater(time) {
 const riverTarget = group(city);
 target("[data-effect=river]", riverTarget, 9, 2.65, true);
 const taxi = group(city, 0, -1, 3);
-taxi.scale.setScalar(0.87);
+// A little wider than the model, for a proper beam.
+taxi.scale.set(0.87, 0.87, 1.32);
 const yellow = new T.MeshLambertMaterial({
     color: 0xffb716,
     flatShading: true,
@@ -985,17 +1120,12 @@ hull(
   -0.41,
 );
 box(taxi, dark, -0.22, 0.74, 0, 2.7, 0.6, 0.72);
-for (let i = 0; i < 9; i++)
-  box(
-    taxi,
-    i % 3 ? rail : basic(0xffc65b),
-    i * 0.29 - 1.39,
-    0.75,
-    0.37,
-    0.222,
-    0.39,
-    0.03,
-  );
+const cabinLight = basic(0xffc65b);
+for (const side of [-1, 1])
+  for (let i = 0; i < 9; i++)
+    box(taxi, i % 3 ? rail : cabinLight, i * 0.29 - 1.39, 0.75, side * 0.37, 0.222, 0.39, 0.03);
+// Windows across the bow end of the cabin.
+for (const z of [-0.23, 0, 0.23]) box(taxi, rail, 1.135, 0.77, z, 0.03, 0.34, 0.185);
 box(taxi, yellow, -0.2, 1.04, 0, 3.02, 0.12, 0.91);
 box(taxi, yellow, 0.73, 1.25, 0, 0.62, 0.42, 0.6);
 box(taxi, dark, 0.73, 1.26, 0.31, 0.49, 0.24, 0.03);
@@ -1028,7 +1158,9 @@ for (const part of taxi.children) {
   const source = part.material;
   if (!taxiMaterials.has(source)) {
     const material = source.clone();
-    material.transparent = true;
+    // Hidden above the underside of the deck, it comes out from beneath the
+    // bridge. Everything nearer than that is below the line already.
+    material.clippingPlanes = [aboveDeck];
     taxiMaterials.set(source, material);
   }
   part.material = taxiMaterials.get(source);
@@ -2086,7 +2218,7 @@ for (const button of document.querySelectorAll(".secret"))
     if (active.has(key)) return;
     // A reduced-motion call shows the boat in the channel. Resume from there.
     const still = key === "river" && document.body.classList.contains("paused");
-    active.set(key, still ? elapsed - 4.8 : elapsed);
+    active.set(key, still ? elapsed - 10.8 : elapsed);
     requestDraw();
   };
 // Objects that open respond a little to the pointer or keyboard focus.
@@ -2762,6 +2894,13 @@ function resize() {
   city.position.y = city.scale.y - 1;
   riverTarget.position.set(tall ? 1.6 : 2.95, -1, tall ? -3 : 4.7);
   frameBuildings(a);
+  // Pass a plane through the eye and the underside of the bridge deck. The
+  // towers stop there, which leaves open water beneath the arch.
+  const edge = new T.Vector3(0, 1.47, 1.76).multiplyScalar(city.scale.x).add(city.position);
+  const sight = edge.clone().sub(cityCam.position);
+  underDeck.setFromNormalAndCoplanarPoint(
+    new T.Vector3(0, -sight.z, sight.y).normalize(), edge);
+  aboveDeck.copy(underDeck).negate();
   skyline.updateMatrixWorld();
   river.cull(cityCam);
 
@@ -2995,13 +3134,15 @@ function frame(now) {
 const towerEntries = Object.entries(towers);
 function drawExterior(paused) {
   for (const [key, parts] of towerEntries) {
-    const age = active.has(key) ? (paused ? 4.1 : elapsed - active.get(key)) : -1;
+    const game = key === "hancock";
+    const age = active.has(key)
+      ? (paused ? (game ? 26 : 4.1) : elapsed - active.get(key)) : -1;
     for (const update of parts) update(age);
-    if (age >= 9) active.delete(key);
+    if (age >= (game ? gameLength : messageTime)) active.delete(key);
   }
   const age = active.has("river") ? elapsed - active.get("river") : -1;
-  if (age >= 12) active.delete("river");
-  taxi.visible = age >= 0 && age < 12;
+  if (age >= taxiTime) active.delete("river");
+  taxi.visible = age >= 0 && age < taxiTime;
   if (taxi.visible) updateTaxi(age);
 
   // On a clear day there is nothing to draw, so leave the canvas alone.
@@ -3011,10 +3152,12 @@ function drawExterior(paused) {
     painted = weather.falling;
   }
 }
+const taxiTime = 18.1;
 function updateTaxi(age) {
-  // Start in the bridge shadow, then arc toward the gap beside the monitor.
-  const taxiProgress = Math.max(0, age / 12);
-  const z = -5 + 27 * taxiProgress;
+  // Start out of sight beyond the bridge, pass beneath it, then arc toward the
+  // gap beside the monitor.
+  const z = -18.5 + 2.25 * Math.max(0, age);
+  const taxiProgress = (z + 5) / 27;
   const portrait = home.aspect < 1.05;
   const x = portrait
     ? home.aspect * (3.5 + taxiProgress - 3 * taxiProgress ** 2)
@@ -3024,12 +3167,10 @@ function updateTaxi(age) {
     : 6 - 4 * taxiProgress;
   taxi.position.set(x, -1.1, z);
   taxi.rotation.y = -Math.atan2(27, dx);
-  const reveal = smooth(z, -5, 0.5);
-  for (const material of taxiMaterials.values()) material.opacity = reveal;
   taxi.rotation.z = 0.023 * Math.sin(elapsed * 3);
   for (let i = 0; i < wake.count; i++) {
     const t = (elapsed + i * 0.29) % 1;
-    foam.makeScale(0.3 * (1 - t) * smooth(z, 0, 3), 0.01, 0.05);
+    foam.makeScale(0.3 * (1 - t), 0.01, 0.05);
     foam.setPosition(
       -1.5 - t * 2.25,
       -0.035,
