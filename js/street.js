@@ -206,7 +206,8 @@ export function traffic(T, city) {
       part(paint, -0.42, 0.42, 0.09, 0.2, 0.51);
     } else if (c.kind === "suv") {
       part(paint, 0, 0.26, 1.4, 0.26, 0.58);
-      part(glassDark, -0.12, 0.47, 1.02, 0.18, 0.53);
+      // The glass stops short of the tailgate, so the two never share a face.
+      part(glassDark, -0.105, 0.47, 0.99, 0.18, 0.53);
       part(paint, -0.15, 0.585, 0.96, 0.05, 0.53);
       for (const dx of [-0.6, -0.1]) part(paint, dx, 0.47, 0.06, 0.2, 0.55);
       part(0x3a3d45, -0.15, 0.625, 0.8, 0.02, 0.44);
@@ -238,7 +239,7 @@ export function traffic(T, city) {
       part(0xff9d2e, 0.98, 0.675, 0.34, 0.045, 0.66, 0, lamp);
       part(0xff9d2e, 1.505, 0.7, 0.012, 0.06, 0.44, 0, lamp);
       part(red, 1.42, 0.255, 0.15, 0.08, 0.655);
-      part(black, 1.5, 0.17, 0.06, 0.08, 0.64);
+      part(black, 1.5, 0.17, 0.06, 0.08, 0.65);
       for (const [dx, y, w] of [[-0.97, 0.405, 1], [0.2, 0.28, 1.08]]) {
         part(stripe, dx, y, w, 0.055, 0.65);
         part(red, dx, y - 0.038, w, 0.016, 0.65);
