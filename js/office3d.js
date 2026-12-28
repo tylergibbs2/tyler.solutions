@@ -4,7 +4,7 @@ import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
-import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
+import { liveries, paintGlow, paintLivery } from "./liveries.js?v=2";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);

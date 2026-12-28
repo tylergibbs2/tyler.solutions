@@ -289,7 +289,326 @@ function leagueCar(c) {
   for (const y of [0, 183]) { c.fillStyle = "#c8963a"; c.fillRect(0, y, 1024, 9); c.fillStyle = "#7a5518"; c.fillRect(0, y ? 183 : 7, 1024, 2); }
 }
 
+function label(c, text, x, y, font, ink, align = "center") {
+  c.fillStyle = ink;
+  c.font = font;
+  c.textAlign = align;
+  c.fillText(text, x, y);
+}
+function icon(c, path, x, y, size, fill) {
+  c.save();
+  c.translate(x - size / 2, y - size / 2);
+  c.scale(size / 24, size / 24);
+  c.fillStyle = fill;
+  c.fill(new Path2D(path));
+  c.restore();
+}
+function flag(c, x, y, s) {
+  c.save();
+  c.translate(x, y);
+  c.scale(s, s);
+  const colors = ["#ff4924", "#81d52c", "#2793ff", "#ffdc19"];
+  for (let j = 0; j < 2; j++)
+    for (let i = 0; i < 2; i++) {
+      const a = i * 43,
+        b = j * 41;
+      const wave = (t) => -9 * Math.sin((t * Math.PI) / 44);
+      const strip = (left, right, top, h, col) => {
+        c.beginPath();
+        for (let t = left; t <= right; t++) c.lineTo(t, top + wave(t));
+        for (let t = right; t >= left; t--) c.lineTo(t, top + h + wave(t));
+        c.fillStyle = col;
+        c.fill();
+      };
+      strip(a - 3, a + 43, b - 3, 44, "#111");
+      strip(a + 2, a + 38, b + 2, 34, colors[i + j * 2]);
+    }
+  for (let i = 0; i < 5; i++)
+    for (let j = 0; j < 8; j++) {
+      const p = 9 - i * 1.25;
+      c.fillStyle = j % 4 === 0 ? "#111" : colors[j < 4 ? 0 : 2];
+      c.fillRect(-14 - i * 11, j * 10 + 9 * Math.sin(i * 0.84), p, p);
+    }
+  c.restore();
+}
+
+// Windows 95 Solitaire victory cascade
+function windowsCar(c) {
+  const rect = (x, y, w, h, col) => round(c, col, x, y, w, h, 0);
+  rect(0, 0, 1024, 192, "#008047");
+  function card(x, y, v, s) {
+    const ink = s === "♥" || s === "♦" ? "#e21828" : "#111429";
+    round(c, "#151525", x - 2, y - 2, 78, 104, 6);
+    round(c, "#fffef8", x, y, 74, 100, 4);
+    label(c, v, x + 12, y + 23, "bold 23px Arial", ink);
+    label(c, s, x + 12, y + 42, "19px Arial", ink);
+    label(c, s, x + 39, y + 69, "54px Arial", ink);
+    c.save();
+    c.translate(x + 62, y + 85);
+    c.rotate(Math.PI);
+    label(c, v, 0, 8, "bold 22px Arial", ink);
+    c.restore();
+  }
+  function bounce(a, b, y, h, v, s, step) {
+    for (let i = 0; i <= step; i++) {
+      let t = i / step;
+      card(Math.round(a + (b - a) * t), Math.round(y - 4 * h * t * (1 - t)), v, s);
+    }
+  }
+  bounce(960, 809, 84, 69, "A", "♣", 15);
+  bounce(780, 556, 90, 110, "Q", "♦", 23);
+  bounce(554, 376, 83, 61, "K", "♠", 18);
+  bounce(284, 139, 104, 88, "J", "♥", 15);
+  bounce(127, 54, 94, 37, "J", "♥", 8);
+  card(480, 46, "A", "♥");
+  card(836, 36, "K", "♣");
+  rect(0, 148, 1024, 44, "#ccc");
+  rect(0, 148, 1024, 3, "#fff");
+  const inset = (x, w, on) => {
+    rect(x, 154, w, 34, on ? "#333" : "white");
+    rect(x + 2, 156, w - 2, 32, on ? "white" : "#222");
+    rect(x + 2, 156, w - 5, 29, on ? "#e1e1e1" : "#c5c5c5");
+  };
+  inset(6, 117, false);
+  flag(c, 26, 161, 0.235);
+  label(c, "Start", 83, 180, "bold 25px Arial", "#111");
+  inset(134, 172, true);
+  label(c, "♥  Solitaire", 218, 180, "bold 23px Arial", "#141427");
+  inset(885, 131, true);
+  label(c, "9:05 AM", 951, 180, "23px Arial", "#111");
+  poly(c, "#111", [
+    [655, 115],
+    [655, 164],
+    [666, 154],
+    [675, 173],
+    [686, 168],
+    [677, 150],
+    [695, 150],
+  ]);
+  poly(c, "white", [
+    [658, 122],
+    [658, 157],
+    [667, 149],
+    [676, 169],
+    [682, 166],
+    [673, 147],
+    [687, 147],
+  ]);
+}
+// Discord voice call with a recursive screen share
+function discordCar(c) {
+  const ink = "#181921",
+    white = "#fff",
+    green = "#42ed92",
+    red = "#ff495c",
+    blue = "#5865f2";
+  const box = (x, y, w, h, r, col) => round(c, col, x, y, w, h, r);
+  const dot = (x, y, r, col) => ell(c, col, x, y, r, r);
+  function line(col, w, ...pts) {
+    c.strokeStyle = col;
+    c.lineWidth = w;
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.beginPath();
+    pts.forEach((p) => c.lineTo(...p));
+    c.stroke();
+  }
+  box(0, 0, 1024, 192, 0, ink);
+  for (const x of [230, 687]) box(x, 0, 112, 192, 0, blue);
+  // Discord logo path from Simple Icons v11 (CC0).
+  const mark =
+    "M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z";
+  function avatar(x, col, type, speaking) {
+    box(x - 48, 18, 96, 88, 12, speaking ? green : "#383947");
+    box(x - 44, 22, 88, 80, 9, "#282934");
+    dot(x, 62, 32, col);
+    c.save();
+    c.translate(x, 62);
+    if (type === 0) {
+      poly(c, ink, [
+        [-24, 5],
+        [-22, -21],
+        [-7, -13],
+        [8, -13],
+        [22, -21],
+        [24, 5],
+      ]);
+      ell(c, ink, 0, 5, 24, 17);
+      for (const s of [-1, 1]) ell(c, "#ffea70", 10 * s, 2, 4, 6);
+      poly(c, "#ff9297", [
+        [-4, 10],
+        [4, 10],
+        [0, 14],
+      ]);
+    } else if (type === 1) {
+      ell(c, "#9cf170", 0, 4, 27, 19);
+      for (const s of [-1, 1]) {
+        dot(13 * s, -10, 12, "#9cf170");
+        dot(13 * s, -10, 8, white);
+        dot(13 * s + 2, -10, 4, ink);
+      }
+      line(ink, 3, [-10, 7], [0, 11], [10, 7]);
+    } else if (type === 2) {
+      box(-21, -23, 42, 43, 20, white);
+      for (const i of [-14, 0, 14]) dot(i, 14, 7, white);
+      for (const s of [-1, 1]) ell(c, ink, s * 8, -5, 3, 6);
+    } else icon(c, mark, 0, 0, 43, white);
+    c.restore();
+    if (!speaking) {
+      dot(x + 32, 90, 14, ink);
+      box(x + 29, 81, 6, 11, 3, white);
+      line(white, 2, [x + 26, 89], [x + 28, 94], [x + 36, 94], [x + 38, 89]);
+      line(white, 2, [x + 32, 95], [x + 32, 99]);
+      line(ink, 5, [x + 24, 97], [x + 40, 81]);
+      line(red, 3, [x + 24, 97], [x + 40, 81]);
+    }
+  }
+  avatar(62, "#ffac67", 0, false);
+  avatar(168, "#5373ca", 1, true);
+  avatar(862, "#a17bea", 2, false);
+  avatar(968, blue, 3, false);
+  icon(c, mark, 45, 144, 47, white);
+  label(c, "Discord", 142, 157, "bold 37px Arial", white);
+  // A call tile sharing this same call, down to the little red live badge.
+  function share(x, y, s, depth = 0) {
+    c.save();
+    c.translate(x, y);
+    c.scale(s, s);
+    box(0, 0, 322, 117, 10, "#535565");
+    box(3, 3, 316, 111, 8, "#8796bc");
+    for (let j = 0; j < 14; j++) {
+      let h = 12 + ((j * 29) % 34);
+      box(4 + 23 * j, 52 - h, 20, h, 0, "#67739a");
+    }
+    box(3, 88, 316, 24, 3, "#753d47");
+    box(3, 87, 316, 6, 0, "#d17b60");
+    for (const u of [34, 261]) dot(u, 82, 9, ink);
+    box(10, 29, 302, 54, 2, ink);
+    box(10, 25, 302, 5, 2, "#d4d8e1");
+    for (const u of [80, 215]) {
+      box(u, 30, 30, 52, 0, blue);
+      for (const a of [3, 16]) box(u + a, 35, 10, 22, 2, "#ffe6a0");
+    }
+    for (const [i, u] of [29, 59, 263, 293].entries()) {
+      dot(u, 48, 12, ["#ffac67", "#9cf170", "#c497ff", blue][i]);
+      dot(u - 4, 47, 2, ink);
+      dot(u + 4, 47, 2, ink);
+    }
+    box(17, 66, 47, 9, 4, white);
+    box(255, 66, 47, 9, 4, red);
+    if (depth < 2) share(114, 34, 0.29, depth + 1);
+    box(252, 6, 63, 24, 6, red);
+    label(c, "LIVE", 283, 25, "bold 20px Arial", white);
+    c.restore();
+  }
+  share(351, 20, 1);
+  label(c, "Tyler is sharing his screen", 512, 165, "bold 23px Arial", white);
+  for (const x of [840, 899, 968]) {
+    box(x - 26, 119, x === 968 ? 74 : 52, 49, 23, x === 968 ? red : "#383947");
+  }
+  box(835, 127, 10, 20, 5, white);
+  line(white, 3, [830, 140], [832, 148], [840, 151], [848, 148], [850, 140]);
+  line(white, 3, [840, 152], [840, 158]);
+  box(885, 135, 20, 16, 3, white);
+  poly(c, white, [
+    [907, 139],
+    [914, 134],
+    [914, 152],
+    [907, 147],
+  ]);
+  line(white, 7, [963, 148], [965, 141], [978, 138], [991, 141], [993, 148]);
+}
+// 404: peeling vinyl and a missing image
+function missingCar(c) {
+  const ink = "#19192a",
+    red = "#ff492d",
+    paper = "#fff4d9";
+  round(c, red, 0, 0, 1024, 192, 0);
+  label(c, "404", 116, 140, "1000 108px Arial Black, Arial", ink);
+  label(c, "LIVERY NOT FOUND", 115, 171, "bold 21px Consolas", ink);
+  for (let i = 0; i < 3; i++)
+    poly(c, ink, [
+      [351 + i * 33, 119],
+      [369 + i * 33, 119],
+      [395 + i * 33, 149],
+      [369 + i * 33, 178],
+      [351 + i * 33, 178],
+      [377 + i * 33, 149],
+    ]);
+  // A weathered tear in the vinyl exposes the missing texture.
+  const edge = [
+    [644, -5],
+    [616, 17],
+    [631, 22],
+    [595, 37],
+    [602, 46],
+    [564, 59],
+    [575, 68],
+    [535, 88],
+    [548, 92],
+    [517, 118],
+    [529, 125],
+    [501, 141],
+    [509, 149],
+    [466, 176],
+    [475, 182],
+    [449, 198],
+  ];
+  poly(c, paper, [...edge.map(([x, y]) => [x - 13, y]), [1024, 192], [1024, 0]]);
+  c.save();
+  c.beginPath();
+  [...edge, [1024, 192], [1024, 0]].forEach((p) => c.lineTo(...p));
+  c.clip();
+  for (let j = 0; j < 10; j++)
+    for (let i = 21; i < 49; i++) round(c, (i + j) % 2 ? "#aaaaba" : "#ebeaf0", i * 22, j * 22, 22, 22, 0);
+  c.restore();
+  // Folded-back scrap, with registration marks and a broken landscape icon.
+  poly(c, "#550d2744", [
+    [480, 185],
+    [507, 93],
+    [618, 32],
+  ]);
+  poly(c, paper, [
+    [480, 178],
+    [488, 87],
+    [611, 30],
+  ]);
+  poly(c, "#d7bca6", [
+    [488, 87],
+    [555, 76],
+    [611, 30],
+  ]);
+  c.save();
+  c.translate(903, 95);
+  c.rotate(0.12);
+  round(c, ink, -70, -66, 140, 132, 7);
+  round(c, paper, -63, -59, 126, 118, 2);
+  ell(c, red, 30, -26, 15, 15);
+  poly(c, ink, [
+    [-54, 46],
+    [-54, 18],
+    [-22, -20],
+    [13, 19],
+    [30, 3],
+    [54, 27],
+    [54, 46],
+  ]);
+  poly(c, "#aaaaba", [
+    [8, -72],
+    [-16, -4],
+    [1, 0],
+    [-22, 75],
+    [20, -11],
+    [3, -14],
+    [28, -72],
+  ]);
+  c.restore();
+}
+
 const designs = {
+  windows: { paint: windowsCar, covered: [121, 353, 464, 575, 828] },
+  discord: { paint: discordCar, covered: [19, 121, 353, 464, 575, 828, 928] },
+  missing: { paint: missingCar, covered: [19, 121, 464, 575, 828, 928] },
   stardew: { paint: stardewCar, covered: [121, 353, 464, 575, 828] },
   wooper: { paint: wooperCar, covered: [353, 464, 575] },
   divvy: { paint: divvyCar, covered: [353, 464, 575] },
