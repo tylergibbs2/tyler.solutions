@@ -1,11 +1,11 @@
-import { buildRiver } from "./river.js?v=15";
+import { buildRiver } from "./river.js?v=16";
 import { buildClassics } from "./skyline.js?v=1";
 import { buildLights } from "./lights.js?v=1";
 import { buildNightlife, chance } from "./nightlife.js?v=1";
 import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
-import { buildFireworks, buildHat, buildPumpkin, buildTree } from "./holidays.js?v=1";
+import { buildFireworks, buildHat, buildPumpkin, buildTree } from "./holidays.js?v=2";
 import { buildPigeon } from "./pigeon.js?v=1";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
@@ -1089,6 +1089,13 @@ function reflectSky({ skyX, day, night, clouds, moonlight, holiday }) {
     riverPaint.fillRect(512 + x * 1024 / 60, (z + 25) * 16, 1 + rand() * 8, 1.5);
   }
   river.reflections(riverPaint, rand, 1 - day);
+  if (dyed) {
+    // What the banks and lamps throw on the water takes up the dye as well.
+    riverPaint.globalCompositeOperation = "color";
+    riverPaint.globalAlpha = 0.65 + 0.35 * day;
+    riverPaint.fillStyle = "#1fd451";
+    riverPaint.fillRect(0, 0, 1024, 768);
+  }
   riverPaint.restore();
   water.map.needsUpdate = true;
 }
@@ -2453,8 +2460,8 @@ function decorate() {
   if (holiday === "newyear") {
     const hat = decorations.newyear ??= buildHat({ T });
     // Perched on the corner of the monitor.
-    hat.position.set(0.83, 2.1, 0.4);
-    hat.rotation.set(0.04, 0, -0.2);
+    hat.scale.setScalar(0.8);
+    hat.position.set(0.86, 2.127, 0.46);
     pc.add(hat);
     hat.visible = true;
   }
@@ -3580,7 +3587,10 @@ function frame(now) {
     if (holiday === "newyear") setOff();
     if (fireworks) {
       const { night, rain, hour } = weather.exterior;
-      fireworks.update(dt, paused, holiday === "newyear" && night > 0.6 && !rain, hour,
+      // Not in the small hours of the 31st, when the party is still to come.
+      const eve = weather.now.getMonth() === 11;
+      const on = holiday === "newyear" && night > 0.6 && !rain && !(eve && hour < 12);
+      fireworks.update(dt, paused, on, on && !eve && hour < 0.5,
         0.425 * innerWidth / innerHeight * (27 + 78 * city.scale.x) / city.scale.x);
     }
     drawExterior(paused);

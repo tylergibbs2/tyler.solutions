@@ -35,19 +35,19 @@ export function buildPumpkin({ T, texture }) {
   // The outline from the dimple at the stem down to the desk, and how far
   // along it each ring lies, so that the carving isn't stretched.
   const outline = [
-    [0.02, 0.87], [0.15, 0.94], [0.36, 0.955], [0.54, 0.86], [0.65, 0.66],
-    [0.67, 0.44], [0.6, 0.22], [0.42, 0.05], [0.02, 0.02],
+    [0.02, 0.86], [0.34, 0.95], [0.64, 0.64], [0.62, 0.26], [0.36, 0.02],
   ];
   const along = [0];
   for (let i = 1; i < outline.length; i++)
     along.push(along[i - 1] + Math.hypot(outline[i][0] - outline[i - 1][0], outline[i][1] - outline[i - 1][1]));
-  const length = along[along.length - 1], ribs = 10, around = ribs * 4;
+  const length = along[along.length - 1], ribs = 8, around = ribs * 2;
   const spots = [], uvs = [];
   const corner = (i, j) => {
     const turn = (j / around) * 2 * Math.PI, [r, y] = outline[i];
-    const rib = 1 - 0.13 * (1 - Math.abs(Math.sin((turn * ribs) / 2))) ** 1.4;
+    // Out on the crest of each rib and in at the groove.
+    const rib = j % 2 ? 1 : 0.88;
     // The front, at half way round, faces the room.
-    spots.push(-Math.sin(turn) * r * rib, y + (i < 3 ? 0.04 * (rib - 1) : 0), -Math.cos(turn) * r * rib);
+    spots.push(-Math.sin(turn) * r * rib, y, -Math.cos(turn) * r * rib);
     uvs.push(j / around, 1 - along[i] / length);
   };
   for (let i = 1; i < outline.length; i++)
@@ -61,14 +61,11 @@ export function buildPumpkin({ T, texture }) {
   // The face is drawn in the pumpkin's own units, from the middle of it.
   const w = 1536, h = 512;
   const features = [
-    [[-0.36, 0.05], [-0.1, 0.03], [-0.19, 0.29]],
-    [[0.36, 0.05], [0.1, 0.03], [0.19, 0.29]],
-    [[-0.055, -0.06], [0.055, -0.06], [0, 0.05]],
+    [[-0.38, 0.04], [-0.1, 0.04], [-0.22, 0.28]],
+    [[0.38, 0.04], [0.1, 0.04], [0.22, 0.28]],
     [
-      [-0.46, -0.05], [-0.33, -0.13], [-0.27, -0.14], [-0.25, -0.22], [-0.13, -0.24], [-0.11, -0.17],
-      [0.09, -0.17], [0.11, -0.24], [0.25, -0.22], [0.27, -0.14], [0.33, -0.13], [0.46, -0.05],
-      [0.36, -0.27], [0.2, -0.38], [0.06, -0.41], [0.04, -0.33], [-0.09, -0.33], [-0.11, -0.4],
-      [-0.22, -0.37], [-0.36, -0.27],
+      [-0.44, -0.08], [-0.16, -0.16], [-0.16, -0.25], [0, -0.25], [0, -0.17], [0.16, -0.16],
+      [0.44, -0.08], [0.24, -0.34], [-0.24, -0.34],
     ],
   ];
   function carve(c, fill, dx = 0, dy = 0) {
@@ -86,30 +83,11 @@ export function buildPumpkin({ T, texture }) {
   }
   const rind = texture(w, h, (c) => {
     const g = c.createLinearGradient(0, 0, 0, h);
-    for (const [at, color] of [[0, "#a85a1c"], [0.2, "#e0761f"], [0.55, "#dd6a1a"], [1, "#a44512"]])
+    for (const [at, color] of [[0, "#c9681d"], [0.3, "#e0731e"], [1, "#b34f14"]])
       g.addColorStop(at, color);
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
-    // Darker down each groove, and a little uneven between them.
-    for (let i = 0; i <= ribs; i++) {
-      const x = (i / ribs) * w;
-      for (const [wide, alpha] of [[44, 0.13], [18, 0.2]]) {
-        c.fillStyle = `rgba(112, 38, 10, ${alpha})`;
-        c.fillRect(x - wide / 2, 0, wide, h);
-      }
-    }
-    for (let i = 0; i < 70; i++) {
-      c.fillStyle = i % 2 ? "#f79a3c26" : "#8d380f22";
-      c.fillRect((i * 397) % w, (i * 151) % h, 8 + (i % 5) * 5, 22 + (i % 7) * 12);
-    }
-    // The cut around the lid.
-    c.strokeStyle = "#7a300f";
-    c.lineWidth = 5;
-    c.beginPath();
-    for (let i = 0; i <= 28; i++) c.lineTo((i / 28) * w, h * (i % 2 ? 0.185 : 0.225));
-    c.stroke();
     // Pale flesh shows on the cut edges, with the hollow behind it.
-    carve(c, "#8a3a10", 0, -0.012);
     carve(c, "#f2b05a");
     carve(c, "#2a120a", 0.016, 0.018);
   }, true);
@@ -117,8 +95,8 @@ export function buildPumpkin({ T, texture }) {
   rind.emissiveMap = texture(w, h, (c) => {
     // The candle warms the rind around the face a little from within.
     const warm = c.createRadialGradient(w / 2, h * 0.56, 20, w / 2, h * 0.56, 330);
-    warm.addColorStop(0, "#7a2a05");
-    warm.addColorStop(1, "#2a0d02");
+    warm.addColorStop(0, "#5c2004");
+    warm.addColorStop(1, "#1a0801");
     c.fillStyle = warm;
     c.fillRect(0, 0, w, h);
     carve(c, "#d9701c");
@@ -144,9 +122,7 @@ export function buildPumpkin({ T, texture }) {
   rind.emissive.set(0xffffff);
   const body = new T.Mesh(skin, rind);
   const stem = gather(T, painted(T));
-  stem.add(new T.CylinderGeometry(0.075, 0.13, 0.12, 6), 0x5f6a30, 0, 0.92, 0);
-  stem.add(new T.CylinderGeometry(0.06, 0.077, 0.15, 6), 0x748039, 0.022, 1.035, 0, [0, 0, -0.32]);
-  stem.add(new T.CylinderGeometry(0.07, 0.06, 0.05, 6), 0x9a8d55, 0.063, 1.12, 0, [0, 0, -0.55]);
+  stem.add(new T.CylinderGeometry(0.065, 0.12, 0.24, 5), 0x6b7636, 0.02, 0.98, 0, [0, 0, -0.18]);
   const top = stem.mesh();
   body.castShadow = top.castShadow = true;
   o.add(body, top);
@@ -217,6 +193,14 @@ export function buildTree({ T }) {
     parts.add(new T.OctahedronGeometry(0.05, 0), 0xf0e2c4, 0.42 + side * 0.047, 0.225, 0.24 + side * 0.017,
       [0, -0.35, side * 0.5], [1.1, 0.5, 0.6]);
   const tree = parts.mesh();
+  // The bulbs light the boughs they hang on, which a light inside the tree
+  // can't do, as they all face away from it.
+  // Each piece keeps its own color, brighter on the facets turned to the room.
+  tree.material.emissive.set(0xffd9a0);
+  tree.material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>",
+      `totalEmissiveRadiance *= vColor.rgb * (0.35 + 0.9 * max(0.0, dot(normal, vec3(0.42, 0.42, 0.8))));`);
+  };
   tree.castShadow = true;
   o.add(tree);
   // Two strings of lights that trade brightness, wound up to a star.
@@ -240,9 +224,10 @@ export function buildTree({ T }) {
   o.position.set(0.02, 0, 0.02);
   o.rotation.y = -0.2;
   return {
-    object: o, name: "Christmas tree", glow: 0xffc27a, bulb: [0.02, 0.62, 1], power: 0.5,
+    object: o, name: "Christmas tree", glow: 0xffc27a, bulb: [0.02, 0.72, 0.02], power: 0.85,
     size: [1.15, 1.8], middle: 0.9,
     light(lit, time) {
+      tree.material.emissiveIntensity = lit ? 0.75 : 0;
       const swap = 0.5 + 0.5 * Math.sin(time * 1.5);
       lights.forEach(({ material }, i) =>
         material.color.setScalar(lit ? 0.72 + 0.4 * (i ? swap : 1 - swap) : 0.24));
@@ -251,7 +236,7 @@ export function buildTree({ T }) {
   };
 }
 
-// ---------- New Year's Day
+// ---------- New Year's Eve and Day
 export function buildHat({ T }) {
   const parts = gather(T, painted(T));
   const tall = 0.52, wide = 0.2, bands = 6;
@@ -302,17 +287,16 @@ export function buildFireworks({ T, city, chance }) {
       left = 12;
       wait = 0;
     },
-    update(dt, still, on, hour, half) {
+    // on after dark, and midnight for the half hour that hardly stops.
+    update(dt, still, on, midnight, half) {
       if (!still) {
         wait -= dt;
         if (wait < 0 && (on || left > 0)) {
-          // The first half hour of the year hardly stops. Later on, a few go
-          // up together now and then.
-          const midnight = on && hour < 0.5;
+          // A few go up together, then a short breath before the next.
           if (left <= 0) left = 3 + Math.floor(chance() * 4);
           left--;
           if (shells.length < most) launch();
-          wait = left > 0 || midnight ? 0.3 + 0.8 * chance() : 14 + 26 * chance();
+          wait = midnight ? 0.25 + 0.5 * chance() : left > 0 ? 0.4 + 0.9 * chance() : 2 + 4 * chance();
         }
         for (const shell of shells) shell.age += dt;
         shells = shells.filter((shell) => shell.age < rise + shell.last);

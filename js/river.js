@@ -696,7 +696,12 @@ export function buildRiver({
     passage.emissiveIntensity = 0.036 + glow * 0.085;
     updatePalette();
     gold.color.set(0xe6c99a).lerp(new T.Color(0xffeab1), glow);
-    ripples.forEach((m, i) => m.color.copy(reflections[i]).multiplyScalar(0.45 + 0.5 * glow));
+    ripples.forEach((m, i) => {
+      m.color.copy(reflections[i]);
+      m.color.multiplyScalar(0.45 + 0.5 * glow);
+      // On St. Patrick's Day they are only a shade or two off the green water.
+      if (wearGreen) m.color.setRGB(0, 1, 0.1).multiplyScalar(0.34 + 0.07 * i);
+    });
   }
   return {
     railTop,

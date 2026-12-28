@@ -5,7 +5,7 @@ const weather = (() => {
   const sky = surface.getContext("2d");
   // By month and day, on the visitor's own calendar.
   const holidays = {
-    "1-1": "newyear", "3-17": "patrick", "10-31": "halloween", "12-24": "christmas", "12-25": "christmas",
+    "12-31": "newyear", "1-1": "newyear", "3-17": "patrick", "10-31": "halloween", "12-24": "christmas", "12-25": "christmas",
   };
   function holidayOn(date) {
     const month = date.getMonth() + 1, day = date.getDate();
