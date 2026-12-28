@@ -11,7 +11,8 @@ export function buildRiver({
   random,
   dark,
   trim,
-  batch,
+  fixed,
+  merge,
 }) {
   const matte = (color) => new T.MeshLambertMaterial({ color });
   const stone = matte(0x967369),
@@ -37,7 +38,7 @@ export function buildRiver({
   }, true);
   const canopy = new T.IcosahedronGeometry(1, 0);
   const foliage = [0x35503d, 0x526037, 0x263c33, 0x636739].map(
-    (color) => new T.MeshLambertMaterial({ color, flatShading: true }),
+    (color) => fixed(new T.MeshLambertMaterial({ color, flatShading: true })),
   );
   // Feather the bridge shadow past both portals, leaving the paving visible.
   const shelter = texture(64, 256, (c) => {
@@ -89,8 +90,8 @@ export function buildRiver({
   // Wells Street: a pair of through trusses carry the L above the roadway.
   const railTop = 3.72;
   const flange = matte(0xb45a40);
-  const rail = basic(0xa89882);
-  const seam = basic(0x452723);
+  const rail = fixed(basic(0xa89882));
+  const seam = fixed(basic(0x452723));
   // Approximate the rail deck's shadow without a shadow map. Both leaves
   // and the approaches share the same paint and the same depth contrast.
   const exposed = { red, flange, rust };
@@ -250,7 +251,7 @@ export function buildRiver({
     for (const x of [-0.44, 0.44])
       cyl(body, dark, x, 0.117, 0.266, 0.117, 0.117, 0.103, 10).rotation.x = Math.PI / 2;
     box(body, gold, 0.66 * direction, 0.28, 0.25, 0.06, 0.07, 0.09);
-    batch(body);
+    merge(body);
     traffic.push({ body, speed: direction * 2.65, start });
   }
 
@@ -335,7 +336,6 @@ export function buildRiver({
     box(house, cap, 0, 2.96, 0, 1.55, 0.11, 1.58);
     cyl(house, roof, 0, 3.31, 0, 0.28, 1.24, 0.62, 4).rotation.y = Math.PI / 4;
     cyl(house, cap, 0, 3.69, 0, 0.046, 0.066, 0.17, 6);
-    batch(house);
 
     // Both leaves meet at the centerline. The approaches move with the piers.
     const leaf = group(bank, side * 6.5, 0, 0);
@@ -344,8 +344,7 @@ export function buildRiver({
     const approach = group(bank, side * 6.5, 0, 0);
     approach.scale.x = side;
     deck(approach, 55, false);
-    batch(leaf);
-    batch(approach);
+    merge(leaf);
     shores.push({ side, bank, leaf, walk: pedestrians(T, bank, side) });
   }
   const ripples = [0xd09852, 0xe3a777, 0x9d5535, 0x9d5755, 0x396489].map(basic);
@@ -366,7 +365,8 @@ export function buildRiver({
   // The bridge catches warm light from the fixtures even after sunset.
   for (const m of [red, rust, sunlit, cap, stone, roof]) m.emissive.copy(m.color);
   const reflections = ripples.map((m) => m.color.clone());
-  for (const { bank } of shores) batch(bank);
+  for (const { bank } of shores) merge(bank);
+  merge(banks);
   let streetGlow = 0;
   function light(glow, day, night, waterTint) {
     streetGlow = glow;

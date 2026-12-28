@@ -2,7 +2,7 @@
 // so the skyline, window frames and elevated tracks stay registered.
 const weather = (() => {
   const surface = document.querySelector("#sky");
-  const sky = surface.getContext("2d", { willReadFrequently: true });
+  const sky = surface.getContext("2d");
   let season, night, mode, day, hour, skyX;
   const clamp = (n) => Math.max(0, Math.min(1, n));
   let darkness = 0;
@@ -21,8 +21,12 @@ const weather = (() => {
     if (season === 2 && (now.getDate() + Math.floor(hour / 4)) % 5 === 0)
       mode = "Rain";
     darkness = night;
-    const w = (surface.width = innerWidth),
-      h = (surface.height = innerHeight);
+    const w = innerWidth,
+      h = innerHeight,
+      density = Math.min(devicePixelRatio, 2);
+    surface.width = w * density;
+    surface.height = h * density;
+    sky.scale(density, density);
     const cold = mode === "Snow" || mode === "Rain";
     function mix(a, b, t) {
       return a.map((v, i) => Math.round(v * (1 - t) + b[i] * t));
@@ -189,8 +193,8 @@ const weather = (() => {
     if (!mode) return;
     const left = 0,
       top = 0,
-      width = surface.width,
-      height = surface.height * 0.61,
+      width = innerWidth,
+      height = innerHeight * 0.61,
       crossbar = height * 0.55;
     c.save();
     c.beginPath();
@@ -252,6 +256,9 @@ const weather = (() => {
     draw,
     update,
     lighting,
+    get falling() {
+      return mode !== "Clear" || darkness > 0.01;
+    },
     get exterior() {
       return {
         season,

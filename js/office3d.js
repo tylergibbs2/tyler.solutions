@@ -1,6 +1,6 @@
-import { buildRiver } from "./river.js?v=6";
+import { buildRiver } from "./river.js?v=7";
 import * as T from "./three/three.module.min.js";
-const renderer = new T.WebGLRenderer({ alpha: true, antialias: false });
+const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
 const world = new T.Scene(),
   cam = new T.PerspectiveCamera(46, 1, 0.1, 120);
@@ -21,7 +21,7 @@ function mesh(parent, geo, m, x, y, z) {
     if (!materials.has(m))
       materials.set(
         m,
-        new T.MeshLambertMaterial({ color: m, flatShading: true }),
+        fixed(new T.MeshLambertMaterial({ color: m, flatShading: true })),
       );
     m = materials.get(m);
   }
@@ -53,6 +53,93 @@ function texture(w, h, draw, lit = false) {
   return lit
     ? new T.MeshLambertMaterial({ map })
     : new T.MeshBasicMaterial({ map });
+}
+// Materials whose color never changes. Merging moves the color into the
+// vertices so that they can share a draw call.
+const fixedColors = new Set();
+const fixed = (material) => {
+  fixedColors.add(material);
+  return material;
+};
+const tinted = new Map();
+function tintedMaterial(source) {
+  const key = [source.type, source.flatShading, source.side].join();
+  if (!tinted.has(key))
+    tinted.set(
+      key,
+      new source.constructor({
+        vertexColors: true,
+        flatShading: source.flatShading,
+        side: source.side,
+      }),
+    );
+  return tinted.get(key);
+}
+// Bake the meshes under a group into one per material. Anything that moves,
+// hides or is measured on its own belongs in keep, or in a group that was
+// merged earlier. Groups stay in place since buttons are aligned to them.
+function merge(root, keep = []) {
+  const batches = new Map();
+  (function collect(parent, transform) {
+    for (const o of [...parent.children]) {
+      if (o.userData.merged || o.isInstancedMesh || keep.includes(o)) continue;
+      o.updateMatrix();
+      const matrix = transform.clone().multiply(o.matrix);
+      collect(o, matrix);
+      if (!o.isMesh) continue;
+      const tint = fixedColors.has(o.material);
+      const material = tint ? tintedMaterial(o.material) : o.material;
+      const { castShadow, receiveShadow, renderOrder } = o;
+      const key = [material.uuid, castShadow, receiveShadow, renderOrder].join();
+      if (!batches.has(key))
+        batches.set(key, {
+          material, tint, parts: [],
+          flags: { castShadow, receiveShadow, renderOrder },
+        });
+      batches.get(key).parts.push({
+        geometry: o.geometry, matrix, color: o.material.color,
+      });
+      parent.remove(o);
+    }
+  })(root, new T.Matrix4());
+  for (const { material, tint, parts, flags } of batches.values()) {
+    const o = new T.Mesh(bake(parts, tint), material);
+    root.add(Object.assign(o, flags));
+  }
+  root.userData.merged = true;
+}
+function bake(parts, tint) {
+  const positions = [], normals = [], uvs = [], colors = [], indices = [];
+  const v = new T.Vector3(), normalMatrix = new T.Matrix3();
+  for (const { geometry, matrix, color } of parts) {
+    const { position, normal, uv } = geometry.attributes;
+    const base = positions.length / 3;
+    normalMatrix.getNormalMatrix(matrix);
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i).applyMatrix4(matrix);
+      positions.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(normal, i).applyNormalMatrix(normalMatrix);
+      normals.push(v.x, v.y, v.z);
+      uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+      if (tint) colors.push(color.r, color.g, color.b);
+    }
+    const { index } = geometry;
+    const count = index ? index.count : position.count;
+    const at = (i) => base + (index ? index.getX(i) : i);
+    // A mirrored part turns inside out unless its winding is reversed.
+    const mirrored = matrix.determinant() < 0;
+    for (let i = 0; i < count; i += 3)
+      indices.push(at(i), at(i + (mirrored ? 2 : 1)), at(i + (mirrored ? 1 : 2)));
+  }
+  const geometry = new T.BufferGeometry();
+  const attribute = (name, values, size) =>
+    geometry.setAttribute(name, new T.Float32BufferAttribute(values, size));
+  attribute("position", positions, 3);
+  attribute("normal", normals, 3);
+  attribute("uv", uvs, 2);
+  if (tint) attribute("color", colors, 3);
+  geometry.setIndex(indices);
+  return geometry;
 }
 function panel(g, m, x, y, z, w, h) {
   const o = mesh(g, new T.PlaneGeometry(w, h), m, x, y, z);
@@ -168,6 +255,73 @@ function facade(cols, rows, base, lit = 0.26) {
   facades.push(surface);
   return surface;
 }
+// Pack the skyline's window textures together so every building shares one
+// material. The landmarks keep their own, since their windows animate.
+function packFacades(root) {
+  const walls = new Map();
+  (function find(parent) {
+    for (const o of parent.children) {
+      if (o.userData.merged) continue;
+      find(o);
+      if (!o.isMesh || !facades.includes(o.material)) continue;
+      if (!walls.has(o.material)) walls.set(o.material, []);
+      walls.get(o.material).push(o);
+    }
+  })(root);
+  const width = 2048, pad = 8;
+  const height = (material) => material.map.image.height;
+  let x = 0, y = 0, shelf = 0;
+  const slots = [...walls.keys()]
+    .sort((a, b) => height(b) - height(a))
+    .map((material) => {
+      const { width: w, height: h } = material.map.image;
+      if (x + w + 2 * pad > width) {
+        x = 0;
+        y += shelf;
+        shelf = 0;
+      }
+      const slot = { material, x: x + pad, y: y + pad, w, h };
+      x += w + 2 * pad;
+      shelf = Math.max(shelf, h + 2 * pad);
+      return slot;
+    });
+  const atlas = new T.MeshPhongMaterial({
+    specular: 0x839ab6, shininess: 12, emissive: 0xffdfbb,
+  });
+  for (const key of ["map", "specularMap", "emissiveMap"]) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = y + shelf;
+    const c = canvas.getContext("2d");
+    for (const { material, x, y, w, h } of slots) {
+      const { image } = material[key];
+      // Repeat the edges into the gutter so mipmaps don't blend neighbors.
+      c.drawImage(image, 0, 0, 1, h, x - pad, y, pad, h);
+      c.drawImage(image, w - 1, 0, 1, h, x + w, y, pad, h);
+      c.drawImage(image, 0, 0, w, 1, x, y - pad, w, pad);
+      c.drawImage(image, 0, h - 1, w, 1, x, y + h, w, pad);
+      c.drawImage(image, x, y);
+    }
+    atlas[key] = new T.CanvasTexture(canvas);
+    atlas[key].magFilter = T.NearestFilter;
+    if (key !== "specularMap") atlas[key].colorSpace = T.SRGBColorSpace;
+  }
+  for (const { material, x, y: top, w, h } of slots) {
+    for (const wall of walls.get(material)) {
+      wall.material = atlas;
+      wall.geometry = wall.geometry.clone();
+      const { uv } = wall.geometry.attributes;
+      for (let i = 0; i < uv.count; i++)
+        uv.setXY(
+          i,
+          (x + uv.getX(i) * w) / width,
+          1 - (top + (1 - uv.getY(i)) * h) / (y + shelf),
+        );
+    }
+    facades.splice(facades.indexOf(material), 1);
+  }
+  facades.push(atlas);
+}
 const landmarks = [];
 function frameBuildings(a) {
   const t = Math.max(0, Math.min(1, (1.15 - a) / 0.7));
@@ -177,6 +331,7 @@ function frameBuildings(a) {
   }
 }
 
+const beacon = fixed(basic(0xff7072));
 for (let row = 0; row < 3; row++) {
   let x = -47;
   while (x < 47) {
@@ -196,7 +351,7 @@ for (let row = 0; row < 3; row++) {
     box(city, 0x373044, x, h - 1, z, w * 0.52, 0.6, 2);
     if (random() < 0.27) {
       box(city, 0x262436, x, h - 0.39, z, 0.055, 1.56, 0.06);
-      box(city, basic(0xff7072), x, h + 0.42, z, 0.116, 0.116, 0.116);
+      box(city, beacon, x, h + 0.42, z, 0.116, 0.116, 0.116);
     }
     x += w + 0.15;
   }
@@ -208,8 +363,9 @@ for (let x = -32; x < 32; x += 3.4) {
   box(city, facade(11, 7, "#372734", 0.4), x, h / 2 - 1.34, -12.9, 3.38, h, 2);
   box(city, 0x463546, x, h - 1.32, -12.9, 3.44, 0.16, 2.1);
 }
-const dark = basic(0x121629),
-  trim = basic(0x49455b);
+const dark = fixed(basic(0x121629)),
+  trim = fixed(basic(0x49455b)),
+  mast = fixed(basic(0xbdb6bf));
 function tower(key, x, levels) {
   const lights = [];
   const g = group(city, x, -1, -11);
@@ -307,7 +463,7 @@ function tower(key, x, levels) {
   for (const side of [-1, 1]) {
     const x = side * 0.51 + (willis ? -0.31 : 0);
     box(g, trim, x, y + 0.46, 0, 0.13, 0.92, 0.13);
-    box(g, basic(0xbdb6bf), x, y + 1, 0, 0.056, 1.94, 0.056);
+    box(g, mast, x, y + 1, 0, 0.056, 1.94, 0.056);
     const tip = box(g, basic(0xff433f), x, y + 1.99, 0, 0.105, 0.105, 0.1);
     lights.push((time) =>
       tip.material.color.set(
@@ -322,6 +478,7 @@ function tower(key, x, levels) {
     y * 0.8,
     true,
   );
+  merge(g);
   return lights;
 }
 const towers = {
@@ -390,7 +547,8 @@ function reflectSky({ skyX, day, night, clouds }) {
 }
 // Ripple the reflections in texture space so the waterline stays fixed.
 const riverSurface = new T.PlaneGeometry(60, 32, 24, 96);
-mesh(city, riverSurface, water, 0, -1.15, 7).rotation.x = -Math.PI / 2;
+const riverMesh = mesh(city, riverSurface, water, 0, -1.15, 7);
+riverMesh.rotation.x = -Math.PI / 2;
 const riverUV = riverSurface.attributes.uv;
 const stillUV = riverUV.clone();
 riverUV.setUsage(T.DynamicDrawUsage);
@@ -482,9 +640,10 @@ for (const side of [-1, 1]) {
   for (let j = 0; j < 5; j++)
     box(taxi, rail, 1 + j * 0.2, 0.5, side * 0.36, 0.024, 0.17, 0.024);
 }
-const wake = Array.from({ length: 40 }, () =>
-  box(taxi, rail, 0, -0.06, 0, 0.27, 0.01, 0.05),
-);
+const wake = new T.InstancedMesh(cube, rail, 40);
+wake.frustumCulled = false;
+taxi.add(wake);
+const foam = new T.Matrix4();
 // Isolate the boat's materials from the shared rails and city lights.
 const taxiMaterials = new Map();
 for (const part of taxi.children) {
@@ -496,6 +655,7 @@ for (const part of taxi.children) {
   }
   part.material = taxiMaterials.get(source);
 }
+merge(taxi);
 const river = buildRiver({
   T,
   city,
@@ -508,7 +668,8 @@ const river = buildRiver({
   random,
   dark,
   trim,
-  batch,
+  fixed,
+  merge,
 });
 // CTA 5000-series cars. Paint the fluting, glazing and legends at the same
 // scale on each car, with separate geometry for the roof, trucks and cab.
@@ -519,8 +680,8 @@ train.scale.setScalar(trainScale);
 const steel = new T.MeshLambertMaterial({ color: 0xb2b5c0 }),
   roofMetal = new T.MeshLambertMaterial({ color: 0x808595 }),
   cabBlue = new T.MeshLambertMaterial({ color: 0x124693 });
-const runningLight = basic(0xfffbc2),
-  marker = basic(0xe74224);
+const runningLight = fixed(basic(0xfffbc2)),
+  marker = fixed(basic(0xe74224));
 const carPitch = 5.74;
 // Only the passenger windows emit light. The shell and doors reflect the sky.
 const cabinMap = texture(1024, 192, (c) => {
@@ -628,6 +789,7 @@ function carSide(number, reverse) {
   return material;
 }
 const trainSides = [];
+for (const m of [steel, roofMetal, cabBlue]) fixed(m);
 for (let j = 0; j < 6; j++) {
   const car = group(train, -j * carPitch);
   box(car, steel, 0, 0.73, 0, 5.57, 1.03, 1.05);
@@ -677,7 +839,6 @@ const officeSeed = seed;
       box(row, crown, center, h + 0.45, depth, 0.12, 2.3, 0.12);
     x += w + 0.28;
   }
-  batch(row);
 });
 seed = officeSeed;
 
@@ -753,40 +914,38 @@ box(room, 0x371d1b, 0, 0.93, -1.53, 22, 0.45, 0.52);
 for (let i = 0; i < 28; i++)
   box(room, wood, 0, 0.89, -1.18 + i * 0.35, 22, 0.22, 0.344);
 // Computer
-function shadow(x, z, w, d, rectangular = false) {
-  const o = panel(
-    room,
-    texture(64, 64, (c) => {
-      if (rectangular) {
-        for (let i = 1; i <= 11; i++) {
-          c.fillStyle = "rgba(23, 13, 26," + i * 0.016 + ")";
-          c.fillRect(i, i, 64 - 2 * i, 64 - 2 * i);
-        }
-        return;
+function shadowPaint(rectangular = false) {
+  const material = texture(64, 64, (c) => {
+    if (rectangular) {
+      for (let i = 1; i <= 11; i++) {
+        c.fillStyle = "rgba(23, 13, 26," + i * 0.016 + ")";
+        c.fillRect(i, i, 64 - 2 * i, 64 - 2 * i);
       }
-      const g = c.createRadialGradient(32, 32, 1, 32, 32, 32);
-      g.addColorStop(0.48, "#150817ac");
-      g.addColorStop(0, "#150817ef");
-      g.addColorStop(1, "#18071700");
-      c.fillStyle = g;
-      c.fillRect(0, 0, 64, 64);
-    }),
-    x,
-    1.003,
-    z,
-    w,
-    d,
-  );
-  o.material.transparent = true;
-  o.material.depthWrite = false;
+      return;
+    }
+    const g = c.createRadialGradient(32, 32, 1, 32, 32, 32);
+    g.addColorStop(0.48, "#150817ac");
+    g.addColorStop(0, "#150817ef");
+    g.addColorStop(1, "#18071700");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 64, 64);
+  });
+  material.transparent = true;
+  material.depthWrite = false;
+  return material;
+}
+// These fade on their own, so each needs its own material.
+function shadow(x, z, w, d) {
+  const o = panel(room, shadowPaint(), x, 1.003, z, w, d);
   o.rotation.x = -Math.PI / 2;
   return o;
 }
+const roundContact = shadowPaint(),
+  squareContact = shadowPaint(true);
 // Attach contact shadows to the object so they follow responsive transforms.
 function contact(parent, w, d, rectangular = false, y = 0.004) {
-  const patch = shadow(0, 0, w, d, rectangular);
-  parent.add(patch);
-  patch.position.y = y;
+  const paint = rectangular ? squareContact : roundContact;
+  panel(parent, paint, 0, y, 0, w, d).rotation.x = -Math.PI / 2;
 }
 const pc = group(room, -1.54, 1, -0.04);
 pc.rotation.y = 0.31;
@@ -1145,7 +1304,7 @@ const card = texture(768, 480, (c) => {
   c.beginPath();
   c.roundRect(0, 0, 768, 480, 32);
   c.stroke();
-});
+}, true);
 card.alphaTest = 0.5;
 card.map.anisotropy = 8;
 const ventra = panel(pass, card, 0, 0, 0, 0.93, 0.581);
@@ -1268,32 +1427,23 @@ function prop(g, id, w, h, y) {
 prop(pc, "projects", 2.45, 2, 1.14);
 prop(journal, "about", 1.42, 0.52, 0.1);
 prop(pass, "stats", 0.95, 0.34, 0);
-// Repeated details share one draw call per material and parent.
-function batch(parent) {
-  const batches = new Map();
-  for (const o of parent.children) {
-    if (o.geometry !== cube) continue;
-    if (!batches.has(o.material)) batches.set(o.material, []);
-    batches.get(o.material).push(o);
-  }
-  for (const [material, objects] of batches) {
-    if (objects.length < 4) continue;
-    const instances = new T.InstancedMesh(cube, material, objects.length);
-    objects.forEach((o, i) => {
-      o.updateMatrix();
-      instances.setMatrixAt(i, o.matrix);
-      parent.remove(o);
-    });
-    parent.add(instances);
-  }
-}
-for (const g of [city, keyboard, journal, room, ...train.children]) batch(g);
 room.traverse((o) => {
   if (!o.isMesh || o.material.transparent) return;
   if (o.material === walnut) o.receiveShadow = true;
   else if (o.parent !== room && !o.material.isMeshBasicMaterial)
     o.castShadow = true;
 });
+// Merge from the inside out, after the shadow flags above are settled.
+merge(train, trainSides.map(({ face }) => face));
+packFacades(city);
+merge(city, [riverMesh]);
+merge(keyboard);
+merge(pc, [crt]);
+merge(journalPen);
+merge(journal, [journalPage]);
+merge(deskLamp);
+merge(mug, steam);
+merge(room, [pass, mugShadow]);
 let bounce = -1;
 coffee.addEventListener("coffeestart", () => (bounce = elapsed));
 const outside = document.querySelector("#outside"),
@@ -1532,13 +1682,17 @@ const plastic = mesh(
     curveSegments: 4,
     bevelEnabled: false,
   }),
-  basic(0x122036),
+  new T.MeshLambertMaterial({ color: 0x122036 }),
   0,
   0.006,
   0,
 );
 plastic.rotation.x = Math.PI / 2;
-plastic.material = [plastic.material, basic(0x79a4b6)];
+plastic.material = [
+  plastic.material,
+  new T.MeshLambertMaterial({ color: 0x79a4b6 }),
+];
+cardFront.receiveShadow = plastic.receiveShadow = true;
 cardFront.position.y = 0.007;
 const cardBack = group(cardFaces, 0, -0.007, 0);
 cardBack.rotation.set(Math.PI / 2, Math.PI, 0, "YXZ");
@@ -1773,6 +1927,45 @@ function fly(now) {
     dialog.close();
   }
 }
+// Render at up to twice the CSS resolution. If frames run slow, step the
+// resolution down, but only while doing so makes a difference.
+let quality = 2,
+  density = 1;
+function resizeCanvases() {
+  density = Math.min(devicePixelRatio, quality);
+  renderer.setPixelRatio(density);
+  renderer.setSize(innerWidth, innerHeight);
+  outside.width = innerWidth * density;
+  outside.height = innerHeight * density;
+  ctx.setTransform(density, 0, 0, density, 0, 0);
+}
+const intervals = [];
+let warm = false,
+  settled = false,
+  trial = null;
+function pace(interval) {
+  // Ignore gaps from a hidden tab, and leave the camera moves alone.
+  if (settled || flight || interval <= 0 || interval > 250) return;
+  if (intervals.push(interval) < 90) return;
+  const typical = intervals.sort((a, b) => a - b)[45];
+  intervals.length = 0;
+  // The first frames include shader compilation and texture uploads.
+  if (!warm) {
+    warm = true;
+    return;
+  }
+  if (trial && typical > trial.typical * 0.9) {
+    // Something else sets the pace, such as a low power mode. Stay sharp.
+    quality = trial.quality;
+    trial = null;
+    settled = true;
+    resizeCanvases();
+  } else if (typical > 22 && density > 1.25) {
+    trial = { typical, quality };
+    quality = density > 1.5 ? 1.5 : 1.25;
+    resizeCanvases();
+  } else trial = null;
+}
 function resize() {
   cam.position.copy(home.position);
   cam.quaternion.copy(home.quaternion);
@@ -1838,10 +2031,7 @@ function resize() {
   cardFaces.scale.setScalar(room.scale.x * pass.scale.x);
 
   sun.shadow.needsUpdate = true;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-  renderer.setSize(innerWidth, innerHeight);
-  outside.width = innerWidth;
-  outside.height = innerHeight;
+  resizeCanvases();
   world.updateMatrixWorld();
   cam.updateMatrixWorld();
   for (const { button, object, w, h, exterior } of targets) {
@@ -1873,11 +2063,13 @@ document.addEventListener("scenechange", updateLighting);
 resize();
 addEventListener("resize", resize);
 motion.hidden = false;
+let painted = false;
 function frame(now) {
   requestAnimationFrame(frame);
   const paused = document.body.classList.contains("paused");
   if (paused && !dirty) return;
   fly(now);
+  if (!paused && previous) pace(now - previous);
   const dt = previous ? Math.min((now - previous) / 1000, 0.08) : 0;
   previous = now;
   dirty = false;
@@ -1963,18 +2155,26 @@ function frame(now) {
   const reveal = smooth(z, -5, 0.5);
   for (const material of taxiMaterials.values()) material.opacity = reveal;
   taxi.rotation.z = 0.023 * Math.sin(elapsed * 3);
-  wake.forEach((o, i) => {
-    const t = (elapsed + i * 0.29) % 1;
-    o.position.set(
-      -1.5 - t * 2.25,
-      -0.035,
-      Math.sin(i * 37) * (0.25 + t * 0.6),
-    );
-    o.scale.x = 0.3 * (1 - t) * smooth(z, 0, 3);
-  });
+  if (taxi.visible) {
+    for (let i = 0; i < wake.count; i++) {
+      const t = (elapsed + i * 0.29) % 1;
+      foam.makeScale(0.3 * (1 - t) * smooth(z, 0, 3), 0.01, 0.05);
+      foam.setPosition(
+        -1.5 - t * 2.25,
+        -0.035,
+        Math.sin(i * 37) * (0.25 + t * 0.6),
+      );
+      wake.setMatrixAt(i, foam);
+    }
+    wake.instanceMatrix.needsUpdate = true;
+  }
 
-  ctx.clearRect(0, 0, innerWidth, innerHeight);
-  weather.draw(ctx, elapsed);
+  // On a clear day there is nothing to draw, so leave the canvas alone.
+  if (weather.falling || painted) {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    weather.draw(ctx, elapsed);
+    painted = weather.falling;
+  }
   renderer.clear();
   renderer.render(skyline, cityCam);
   renderer.clearDepth();

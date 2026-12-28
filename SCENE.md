@@ -9,6 +9,12 @@ and navigation remain available if the renderer cannot start.
 - `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain, summer clear skies with occasional rain, and autumn falling leaves.
 - `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs and CTA history.
 
+## Drawing
+
+`merge()` in `js/office3d.js` bakes everything under a group into one mesh per material once the scene is built. Anything that moves, hides or changes color on its own needs its own group or material, or a place in the `keep` list. Wrap a material in `fixed()` only if its color never changes. The skyline shares one window atlas. The two landmark towers keep their own textures because their windows animate.
+
+Canvases render at up to twice the CSS resolution. `pace()` lowers that when frames run slow, and restores it if the lower resolution does not help.
+
 ## Checks
 
 Check portrait and landscape after changing the camera. Click the monitor, book and pass, and try the keyboard navigation. Toggle the lamp and tap the mug. Click the Willis Tower and Hancock Center to illuminate their windows, and the river to call the taxi. Each tower runs for nine seconds and the taxi for twelve. Repeated clicks during an effect are ignored. Pausing shows the effect in a static pose until motion resumes.
