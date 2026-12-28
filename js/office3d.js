@@ -9,10 +9,10 @@ import {
   buildCake, buildChocolates, buildDeskDuck, buildDuck, buildEyes, buildFireworks, buildFlags, buildFlute,
   buildHat, buildLanterns, buildMenorah, buildNote, buildPie, buildPiPie, buildPumpkin, buildShip, buildSword, buildTangerines, buildTree, gather,
 } from "./holidays.js?v=11";
-import { backdrops, rainWindows } from "./backdrops.js?v=1";
-import { buildCat } from "./cat.js?v=2";
-import { buildFrog } from "./frog.js?v=1";
-import { buildPigeon } from "./pigeon.js?v=3";
+import { backdrops, rainWindows } from "./backdrops.js?v=2";
+import { buildCat } from "./cat.js?v=3";
+import { buildFrog } from "./frog.js?v=2";
+import { buildPigeon } from "./pigeon.js?v=4";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=2";
 import * as T from "./three/three.module.min.js";
@@ -815,8 +815,8 @@ blocks[FILLER] = "#c9c3d6";
 blocks[FLASH] = "#ffffff";
 const gameCols = 10;
 let gameLength = Infinity;
-// The rain in the windows moves ten times a second.
-const rainStep = () => "-" + Math.floor(elapsed * 10);
+// The rain in the windows is repainted twenty times a second.
+const rainStep = () => "-" + Math.floor(elapsed * 20);
 // Pride: six bands of color down the upper floors, two lit and two not.
 function paintBands(c, cols, rows, above) {
   for (let y = 0; y < rows; y++) {
@@ -850,7 +850,8 @@ function marquee(tiers, lower, beacon) {
     stale = false;
     // The tower shares one brightness, raised so the blocks show by day. Dim the
     // windows to cancel that out, so the building itself looks no different.
-    const usual = playing || day ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
+    // On Programmer's Day the falling lights are the only ones on.
+    const usual = day === "code" ? 0 : playing || day ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
     for (const { wall, lit, base } of [...tiers, ...lower]) {
       const c = lit.getContext("2d");
       c.fillStyle = "#000";
@@ -999,7 +1000,7 @@ function tower(key, x, levels) {
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, lit.width, lit.height);
       ctx.globalAlpha = on ? 0.3 * Math.min(1, windowGlow / 1.4)
-        : proud ? Math.min(1, windowGlow / 1.4) ** (1 / 2.2) : 1;
+        : holiday === "code" ? 0 : proud ? Math.min(1, windowGlow / 1.4) ** (1 / 2.2) : 1;
       ctx.drawImage(base, 0, 0);
       ctx.globalAlpha = 1;
       if (on && text) paintMessage(ctx, text, cols, rows, count);
@@ -1940,19 +1941,14 @@ for (let i = 0; i < 10; i++)
   box(pc, graphite, 1.122, 1.56, -0.73 + i * 0.073, 0.025, 0.49, 0.034);
 const screen = texture(768, 468, () => {});
 let backdrop = null, backdropAt = 0;
-function displayScreen(note = "", command = "", scroll = 0) {
-  const c = screen.map.image.getContext("2d");
+function lightScreen(c) {
   const g = c.createRadialGradient(388, 189, 8, 388, 219, 451);
   g.addColorStop(0, "#124354");
   g.addColorStop(1, "#061522");
   c.fillStyle = g;
   c.fillRect(0, 0, 768, 468);
-  // Some days have something running behind the name.
-  if (backdrop && !command && !scroll) {
-    c.save();
-    backdrop(c, elapsed);
-    c.restore();
-  }
+}
+function writeScreen(c, note, command, scroll) {
   c.save();
   c.translate(0, -scroll);
   c.fillStyle = "#fff5ca";
@@ -1990,6 +1986,35 @@ function displayScreen(note = "", command = "", scroll = 0) {
   c.restore();
   c.fillStyle = "#0002";
   for (let j = 0; j < 468; j += 5) c.fillRect(0, j, 768, 2);
+}
+// With something running behind the name, the glass and the writing are each
+// painted once and laid under and over it.
+const layers = [0, 1].map(() => Object.assign(document.createElement("canvas"), { width: 768, height: 468 }));
+let written = null;
+function runScreen(note) {
+  const [under, over] = layers.map((layer) => layer.getContext("2d"));
+  if (written === null) lightScreen(under);
+  if (written !== note) {
+    over.clearRect(0, 0, 768, 468);
+    writeScreen(over, note, "", 0);
+    written = note;
+  }
+  const c = screen.map.image.getContext("2d");
+  c.drawImage(layers[0], 0, 0);
+  c.save();
+  backdrop(c, elapsed);
+  c.restore();
+  c.drawImage(layers[1], 0, 0);
+}
+function displayScreen(note = "", command = "", scroll = 0) {
+  // Smooth the letters while they move, and keep them crisp otherwise.
+  screen.map.magFilter = backdrop ? T.LinearFilter : T.NearestFilter;
+  if (backdrop && !command && !scroll) runScreen(note);
+  else {
+    const c = screen.map.image.getContext("2d");
+    lightScreen(c);
+    writeScreen(c, note, command, scroll);
+  }
   screen.map.needsUpdate = true;
 }
 const monitorGlow = new T.PointLight(0x64deff, 0.4, 2.7);
@@ -3675,8 +3700,8 @@ function frame(now) {
   const note = message.classList.contains("revealed")
     ? message.textContent
     : "";
-  // Eight frames a second is plenty for scrolling signs.
-  if (backdrop && !flight && !paused && elapsed - backdropAt > 0.12) {
+  // Move it with every frame, up to about sixty a second.
+  if (backdrop && !flight && !paused && elapsed - backdropAt > 0.012) {
     backdropAt = elapsed;
     displayScreen(note);
     screen.name = note;

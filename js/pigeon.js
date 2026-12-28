@@ -80,23 +80,20 @@ function model(T) {
   bone("head", "neck", 7.8, 18, 0);
   bone("tail", "body", -7.5, 7.8, 0);
   loft("body", [
-    [-10, 7.2, 1, 1.5], [-5.5, 8, 3, 3.5, 0.1], [0, 9.1, 4.5, 4.8, 0.2],
-    [4.2, 10.9, 4.6, 4.6, 0.45], [6.6, 13, 3.3, 3.3, 0.8],
-  ], 7, (i, j) => (i === 3 ? breast : j === 3 || j === 4 ? belly : slate));
+    [-10, 7.2, 1, 1.5], [-1.5, 8.7, 4.5, 4.6, 0.2],
+    [4.2, 10.9, 4.8, 4.6, 0.45], [6.6, 13, 3.4, 3.3, 0.8],
+  ], 5, (i, j) => (i === 2 ? breast : j === 2 ? belly : slate));
   loft("neck", [
-    [5.2, 11.6, 3.7, 3.7, 0.95], [7, 14.8, 2.75, 2.75, 1.2], [7.8, 18.3, 1.95, 1.95, 1.35],
-  ], 7, (i, j) => (i ? (j % 3 ? green : dark) : [purple, green, purple, breast][j % 4]));
+    [5.2, 11.6, 3.8, 3.7, 0.95], [6.8, 14.4, 3, 2.9, 1.2], [7.8, 18.3, 2, 1.95, 1.35],
+  ], 5, (i) => (i ? green : purple));
   loft("head", [
-    [5.9, 19, 1, 1], [7.4, 19.5, 2.1, 1.9], [9.2, 19.4, 1.8, 1.6], [10.5, 18.9, 0.85, 0.8],
-  ], 6, () => dark);
-  loft("head", [[10.3, 18.9, 0.75, 0.7], [12.7, 18.1, 0.2, 0.2]], 4, () => beak);
-  loft("head", [[9.9, 19.6, 0.5, 0.75], [11.3, 19.2, 0.4, 0.55]], 4, () => cere);
+    [5.8, 19.1, 1.5, 1.4], [8, 19.5, 2.2, 1.95], [10.5, 18.9, 0.95, 0.9],
+  ], 5, () => dark);
+  loft("head", [[10.2, 18.9, 0.85, 0.75], [12.8, 18, 0.2, 0.2]], 3, () => beak);
   for (const z of [-1, 1])
-    quad("head", [7.9, 19.8, z * 1.98], [8.5, 20.3, z * 1.9], [9.1, 19.8, z * 1.86],
-      [8.5, 19.2, z * 1.94], eye, [0, 0, z]);
-  loft("tail", [
-    [-7, 7.9, 1, 1.9], [-14.6, 6.1, 0.6, 2.2], [-17.6, 5.4, 0.35, 2.4],
-  ], 4, (i) => (i ? bar : tail));
+    quad("head", [7.8, 19.9, z * 2.05], [8.5, 20.4, z * 1.98], [9.2, 19.9, z * 1.9],
+      [8.5, 19.2, z * 2], eye, [0, 0, z]);
+  loft("tail", [[-7, 7.9, 1.1, 1.9], [-17.6, 5.4, 0.45, 2.4]], 4, () => tail);
 
   for (const z of [-1, 1]) {
     const name = (part) => part + (z > 0 ? "R" : "L");
@@ -107,12 +104,11 @@ function model(T) {
       [[-0.3, 13.6, 2.7], [-0.6, 10.6, 5.7], [-1, 7.2, 4.7]],
       [[-2, 13, 2.6], [-2.4, 10, 5.5], [-2.8, 6.9, 4.4]],
       [[-4, 12, 2.4], [-4.4, 9.3, 5], [-4.8, 6.5, 3.9]],
-      [[-5.6, 11.2, 2.2], [-6, 8.8, 4.6], [-6.4, 6.3, 3.4]],
-      [[-7.6, 10.1, 1.8], [-8, 8.2, 3.7], [-8.3, 6.3, 2.7]],
+      [[-5.6, 11.2, 2.4], [-6, 8.8, 4.9], [-6.4, 6.3, 3.6]],
       [[-14.4, 7.1, 0.7], [-14.7, 6.7, 1.2], [-14.4, 6.2, 0.9]],
     ].map((strip) => strip.map(([x, y, d]) => [x, y, d * z]));
-    const shades = [light, bar, light, bar, light, flight];
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++)
+    const shades = [light, bar, light, bar, flight];
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++)
       quad(name("fold"), strips[i][j], strips[i + 1][j], strips[i + 1][j + 1], strips[i][j + 1],
         shades[i], [0, j ? -0.2 : 0.4, z]);
 
@@ -125,33 +121,26 @@ function model(T) {
       quad(part, A, B, C, D, color, [0, 1, 0]);
       quad(part, A, B, C, D, below, [0, -1, 0]);
     };
-    const chord = [[0, light], [0.42, light], [0.56, bar], [0.68, light], [0.8, bar], [0.9, light], [1]];
+    const chord = [[0, light], [0.55, bar], [0.72, light], [1]];
     const across = (t, out) => (out
       ? [5.6 - 11.5 * t, 12.4 + 1.6 * t * (1 - t) - 0.2 * t, 14]
       : [5 - 12.5 * t, 12 + 2.4 * t * (1 - t) - 0.6 * t, 2.4]);
     for (let i = 0; i + 1 < chord.length; i++)
       blade(name("arm"), across(chord[i][0], 0), across(chord[i][0], 1),
         across(chord[i + 1][0], 1), across(chord[i + 1][0], 0), chord[i][1], under);
-    // Four broad feathers, darker toward the ends.
-    const tips = [[-1.5, 31], [-5.5, 29], [-8.5, 25], [-9.5, 20]];
+    // Three broad feathers.
+    const tips = [[-1.5, 31], [-6, 28], [-9.5, 22]];
     tips.forEach(([x, along], i) => {
-      const a = across(i / 4, 1), b = across((i + 1) / 4, 1);
-      const reach = (p, dx) => [p[0] + (x + dx - p[0]) * 0.55, 12.5, 14 + (along - 14) * 0.55];
-      const m = reach(a, 1.5), n = reach(b, -1.3);
-      blade(name("hand"), a, m, n, b, light, under);
-      blade(name("hand"), m, [x + 1, 12.2, along], [x - 1, 12.2, along - 0.8], n, flight, 0x9aa1ad);
+      const a = across(i / 3, 1), b = across((i + 1) / 3, 1);
+      blade(name("hand"), a, [x + 1, 12.2, along], [x - 1.4, 12.2, along - 0.8], b, flight, 0x9aa1ad);
     });
 
     // One foot a little ahead of the other, so both show from the side.
     const foot = 1.9 * z, hip = 0.6 - 0.9 * z;
     bone(name("leg"), "stand", hip, 5.4, foot);
-    loft(name("leg"), [[hip, 5.4, 0.62, 0.62, Math.PI / 2, foot], [hip, 0.2, 0.45, 0.45, Math.PI / 2, foot]],
-      4, () => coral);
-    for (const turn of [-0.45, 0, 0.45, Math.PI]) {
-      const long = turn > 1 ? 1.5 : 3;
-      loft(name("leg"), [[hip, 0.4, 0.4, 0.42, 0, foot],
-        [hip + Math.cos(turn) * long, 0.15, 0.15, 0.25, 0, foot + Math.sin(turn) * long]], 4, () => coral);
-    }
+    loft(name("leg"), [[hip, 5.4, 0.7, 0.7, Math.PI / 2, foot], [hip, 0.2, 0.6, 0.6, Math.PI / 2, foot]],
+      3, () => coral);
+    loft(name("leg"), [[hip - 1.3, 0.3, 0.3, 0.4, 0, foot], [hip + 2.9, 0.2, 0.2, 1.5, 0, foot]], 4, () => coral);
   }
 
   const geometry = new T.BufferGeometry();

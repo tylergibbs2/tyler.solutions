@@ -4,38 +4,33 @@ export function buildFrog({ T, gather, room, cam }) {
   const o = new T.Group(), body = new T.Group();
   const material = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const green = 0x5fa845, deep = 0x437f35, pale = 0xcfe0a0;
-  const ball = (r) => new T.IcosahedronGeometry(r, 1), lump = (r) => new T.IcosahedronGeometry(r, 0);
+  const lump = (r) => new T.IcosahedronGeometry(r, 0);
+  // A few big facets: a wedge for the back, a wide block for the head.
   const trunk = gather(T, material);
-  trunk.add(ball(0.2), green, 0, 0.19, -0.04, [-0.42, 0.2, 0], [1, 0.74, 1.2]);
-  trunk.add(ball(0.165), green, 0, 0.27, 0.12, [-0.1, 0.3, 0], [1.14, 0.68, 0.98]);
-  trunk.add(ball(0.13), pale, 0, 0.155, 0.1, [-0.2, 0, 0], [1.1, 0.8, 0.95]);
-  trunk.add(new T.BoxGeometry(0.2, 0.01, 0.02), 0x2e5a28, 0, 0.235, 0.268, [0.2, 0, 0]);
+  trunk.add(new T.CylinderGeometry(0.13, 0.2, 0.34, 6), green, 0, 0.19, -0.06, [1.05, 0, 0], [1.05, 1, 0.85]);
+  trunk.add(new T.CylinderGeometry(0.15, 0.185, 0.15, 6), green, 0, 0.285, 0.1, [0, Math.PI / 6, 0], [1.08, 1, 0.95]);
+  trunk.add(new T.BoxGeometry(0.21, 0.014, 0.02), 0x2e5a28, 0, 0.255, 0.255);
   for (const side of [-1, 1]) {
-    trunk.add(new T.BoxGeometry(0.075, 0.01, 0.02), 0x2e5a28, side * 0.125, 0.246, 0.236, [0, side * 0.75, side * 0.22]);
-    trunk.add(lump(0.075), green, side * 0.095, 0.375, 0.105);
-    trunk.add(lump(0.016), 0x2e5a28, side * 0.03, 0.292, 0.272);
-    // The arms, and a few darker spots on the back.
-    trunk.add(new T.CylinderGeometry(0.032, 0.026, 0.2, 5), green, side * 0.15, 0.1, 0.14, [0.1, 0, side * 0.3]);
-    trunk.add(lump(0.05), deep, side * 0.18, 0.018, 0.18, [0, 0.4, 0], [1, 0.34, 1.35]);
-    trunk.add(lump(0.04), deep, side * 0.09, 0.325, -0.1, [0.4, 0.4, 0], [1.1, 0.4, 1]);
+    trunk.add(new T.BoxGeometry(0.09, 0.09, 0.09), green, side * 0.1, 0.385, 0.1);
+    trunk.add(new T.BoxGeometry(0.055, 0.2, 0.055), green, side * 0.14, 0.11, 0.16, [0, 0, side * 0.22]);
+    trunk.add(new T.BoxGeometry(0.1, 0.03, 0.12), deep, side * 0.165, 0.015, 0.19);
   }
-  trunk.add(lump(0.036), deep, 0.0, 0.35, 0.0, [0.3, 1, 0], [1.1, 0.4, 1]);
   const legs = gather(T, material);
   for (const side of [-1, 1]) {
-    legs.add(ball(0.11), green, side * 0.19, 0.115, -0.08, [0.3, side * 0.3, 0], [0.62, 0.92, 1.35]);
-    legs.add(lump(0.06), deep, side * 0.225, 0.02, 0.05, [0, side * -0.35, 0], [1.05, 0.33, 2]);
+    legs.add(lump(0.12), green, side * 0.19, 0.115, -0.07, [0.3, side * 0.3, 0], [0.7, 0.95, 1.3]);
+    legs.add(new T.BoxGeometry(0.11, 0.03, 0.2), deep, side * 0.225, 0.015, 0.05, [0, side * 0.35, 0]);
   }
   const gaze = gather(T, new T.MeshBasicMaterial({ vertexColors: true }));
   for (const side of [-1, 1]) {
-    gaze.add(lump(0.05), 0xf0c93c, side * 0.11, 0.388, 0.14);
-    gaze.add(new T.OctahedronGeometry(0.03, 0), 0x17151e, side * 0.117, 0.392, 0.176, [0, side * 0.3, 0], [1.25, 0.6, 0.7]);
+    gaze.add(new T.BoxGeometry(0.066, 0.06, 0.012), 0xf0c93c, side * 0.1, 0.388, 0.148);
+    gaze.add(new T.BoxGeometry(0.046, 0.022, 0.012), 0x17151e, side * 0.1, 0.388, 0.154);
   }
   const throat = gather(T, material);
-  throat.add(ball(0.085), 0xdde9b4, 0, 0, 0, [0, 0.3, 0], [1.15, 0.8, 0.8]);
+  throat.add(new T.CylinderGeometry(0.1, 0.07, 0.11, 6), pale, 0, 0, 0, [0, Math.PI / 6, 0]);
   const [torso, haunches, eyes, pouch] = [trunk, legs, gaze, throat].map((parts) => parts.mesh());
   eyes.geometry.translate(0, -0.388, 0);
   eyes.position.y = 0.388;
-  pouch.position.set(0, 0.185, 0.2);
+  pouch.position.set(0, 0.17, 0.14);
   for (const part of [torso, haunches]) part.castShadow = true;
   body.add(torso, haunches, eyes, pouch);
   o.add(body);
