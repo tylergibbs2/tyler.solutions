@@ -13,6 +13,7 @@ export function buildRiver({
   trim,
   fixed,
   merge,
+  riverPalette,
 }) {
   const matte = (color) => new T.MeshLambertMaterial({ color });
   const stone = matte(0x967369),
@@ -255,6 +256,9 @@ export function buildRiver({
     traffic.push({ body, speed: direction * 2.65, start });
   }
 
+  const updatePalette = riverPalette([
+    stone, cap, asphalt, roof, passage, rear,
+  ]);
   const shores = [];
   const glowPlane = new T.PlaneGeometry();
   function pool(parent, x, y, z, w, h) {
@@ -364,6 +368,7 @@ export function buildRiver({
   }
   // The bridge catches warm light from the fixtures even after sunset.
   for (const m of [red, rust, sunlit, cap, stone, roof]) m.emissive.copy(m.color);
+  riverPalette(ripples);
   const reflections = ripples.map((m) => m.color.clone());
   // Keep one draw per material. Pack dense opaque meshes from the river
   // outward once, so narrower views can submit a shorter index range.
@@ -422,6 +427,7 @@ export function buildRiver({
     halo.opacity = 0.52 * glow;
     passage.emissive.set(0xff9851);
     passage.emissiveIntensity = 0.036 + glow * 0.085;
+    updatePalette();
     gold.color.set(0xe6c99a).lerp(new T.Color(0xffeab1), glow);
     ripples.forEach((m, i) => m.color.copy(reflections[i]).multiplyScalar(0.45 + 0.5 * glow));
   }

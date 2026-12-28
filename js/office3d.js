@@ -69,12 +69,48 @@ function tintedMaterial(source) {
       key,
       new source.constructor({
         vertexColors: true,
-        flatShading: source.flatShading,
+        ...(source.isMeshLambertMaterial && { flatShading: source.flatShading }),
         side: source.side,
       }),
     );
   return tinted.get(key);
 }
+// A material slot is constant across each triangle in a merged mesh.
+const materialSlots = new WeakMap();
+function shareMaterials(sources, material) {
+  sources.forEach((source, slot) => materialSlots.set(source, { material, slot }));
+  return material;
+}
+
+// Keep independently lit colors in a small palette instead of making
+// separate meshes for each color on both banks and both bridge leaves.
+function riverPalette(sources) {
+  const material = shareMaterials(sources, new sources[0].constructor());
+  const colors = sources.map((m) => m.color);
+  const emissions = sources.map(() => new T.Color());
+  material.customProgramCacheKey = () => "river-" + sources.length;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.paint = { value: colors };
+    shader.uniforms.glow = { value: emissions };
+    shader.vertexShader =
+      "attribute float slot; flat out int paintId;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\npaintId = int(slot);");
+    shader.fragmentShader =
+      "flat in int paintId; uniform vec3 paint[" + sources.length + "];" +
+      "uniform vec3 glow[" + sources.length + "];\n" +
+      shader.fragmentShader.replace("#include <color_fragment>",
+        "diffuseColor.rgb = paint[paintId];")
+        .replace("vec3 totalEmissiveRadiance = emissive;",
+          "vec3 totalEmissiveRadiance = glow[paintId];");
+  };
+  if (!material.isMeshLambertMaterial) return;
+  return () => {
+    sources.forEach((m, i) =>
+      emissions[i].copy(m.emissive).multiplyScalar(m.emissiveIntensity));
+  };
+}
+
 // Bake the meshes under a group into one per material. Anything that moves,
 // hides or is measured on its own belongs in keep, or in a group that was
 // merged earlier. Groups stay in place since buttons are aligned to them.
@@ -88,7 +124,9 @@ function merge(root, keep = []) {
       collect(o, matrix);
       if (!o.isMesh) continue;
       const tint = fixedColors.has(o.material);
-      const material = tint ? tintedMaterial(o.material) : o.material;
+      const shared = materialSlots.get(o.material);
+      const material = shared?.material ??
+        (tint ? tintedMaterial(o.material) : o.material);
       const { castShadow, receiveShadow, renderOrder } = o;
       const key = [material.uuid, castShadow, receiveShadow, renderOrder].join();
       if (!batches.has(key))
@@ -97,12 +135,14 @@ function merge(root, keep = []) {
           flags: { castShadow, receiveShadow, renderOrder },
         });
       batches.get(key).parts.push({
-        geometry: o.geometry, matrix, color: o.material.color,
+        geometry: o.geometry, matrix, color: o.material.color, slot: shared?.slot,
       });
       parent.remove(o);
     }
   })(root, new T.Matrix4());
   for (const { material, tint, parts, flags } of batches.values()) {
+    // Preserve the original material order for coplanar details.
+    if (parts[0].slot !== undefined) parts.sort((a, b) => a.slot - b.slot);
     const o = new T.Mesh(bake(parts, tint), material);
     // The transform is baked into vertex positions. Only the parent moves.
     o.matrixAutoUpdate = false;
@@ -111,9 +151,9 @@ function merge(root, keep = []) {
   root.userData.merged = true;
 }
 function bake(parts, tint) {
-  const positions = [], normals = [], uvs = [], colors = [], indices = [];
+  const positions = [], normals = [], uvs = [], colors = [], indices = [], ids = [];
   const v = new T.Vector3(), normalMatrix = new T.Matrix3();
-  for (const { geometry, matrix, color } of parts) {
+  for (const { geometry, matrix, color, slot } of parts) {
     const { position, normal, uv } = geometry.attributes;
     const base = positions.length / 3;
     normalMatrix.getNormalMatrix(matrix);
@@ -123,6 +163,7 @@ function bake(parts, tint) {
       v.fromBufferAttribute(normal, i).applyNormalMatrix(normalMatrix);
       normals.push(v.x, v.y, v.z);
       uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+      if (slot !== undefined) ids.push(slot);
       if (tint) colors.push(color.r, color.g, color.b);
     }
     const { index } = geometry;
@@ -140,6 +181,7 @@ function bake(parts, tint) {
   attribute("normal", normals, 3);
   attribute("uv", uvs, 2);
   if (tint) attribute("color", colors, 3);
+  if (ids.length) attribute("slot", ids, 1);
   geometry.setIndex(indices);
   return geometry;
 }
@@ -161,6 +203,37 @@ function grain(base, wood = false) {
     },
     true,
   );
+}
+
+// A layered atlas keeps each grain's original UVs, clamp and mip chain.
+function packGrains(grains) {
+  const size = grains[0].map.image.width;
+  const pixels = new Uint8Array(size * size * 4 * grains.length);
+  grains.forEach(({ map }, layer) => {
+    // Canvas textures flip vertically on upload. Array layers need flipped rows.
+    const raw = map.image.getContext("2d").getImageData(0, 0, size, size).data;
+    for (let row = 0; row < size; row++) {
+      const offset = row * size * 4;
+      pixels.set(raw.subarray(offset, offset + size * 4),
+        ((layer + 1) * size - row - 1) * size * 4);
+    }
+  });
+  const atlas = new T.DataArrayTexture(pixels, size, size, grains.length);
+  atlas.colorSpace = T.SRGBColorSpace;
+  atlas.generateMipmaps = true;
+  atlas.minFilter = T.LinearMipmapLinearFilter;
+  atlas.magFilter = T.NearestFilter;
+  atlas.needsUpdate = true;
+  const material = shareMaterials(grains, grains[0]);
+  material.map = null;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.grainAtlas = { value: atlas };
+    shader.vertexShader = "attribute float slot; varying vec3 coord;\n" +
+      shader.vertexShader.replace("#include <uv_vertex>", "coord = vec3(uv, slot);");
+    shader.fragmentShader = "uniform highp sampler2DArray grainAtlas; varying vec3 coord;\n" +
+      shader.fragmentShader.replace("#include <map_fragment>",
+        "diffuseColor *= texture(grainAtlas, coord);");
+  };
 }
 const wood = grain("#984e32", true),
   metal = grain("#827578"),
@@ -434,7 +507,42 @@ function towerTier(g, wall, level, y) {
   box(g, dark, shift, y + h - 0.05, 0, capWidth, 0.1, depth + 0.14);
 }
 
+// Keep each tier's native texture size and mip levels. A sampler bank
+// avoids rescaling the window grids or uploading an entire tower per row.
+function packTower(walls) {
+  if (renderer.capabilities.maxTextures < walls.length * 3) return;
+  const shared = shareMaterials(walls, walls[0]);
+  shared.customProgramCacheKey = () => "tower-" + walls.length;
+  shared.onBeforeCompile = (shader) => {
+    shader.vertexShader = "attribute float slot; flat out int tier;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\ntier = int(slot);");
+    let prefix = "flat in int tier;\n";
+    for (const [key, chunk] of [
+      ["map", "map_fragment"],
+      ["emissiveMap", "emissivemap_fragment"],
+      ["specularMap", "specularmap_fragment"],
+    ]) {
+      const name = key + "Layers";
+      shader.uniforms[name] = { value: walls.map((wall) => wall[key]) };
+      prefix += "uniform sampler2D " + name + "[" + walls.length + "];\n";
+      prefix += "vec4 read" + key + "(vec2 uv) { vec2 dx=dFdx(uv), dy=dFdy(uv);\n";
+      walls.forEach((_, i) => {
+        if (i < walls.length - 1) prefix += "if(tier==" + i + ") ";
+        prefix += "return textureGrad(" + name + "[" + i + "],uv,dx,dy);\n";
+      });
+      prefix += "}\n";
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <" + chunk + ">",
+        T.ShaderChunk[chunk].replace("texture2D( " + key + ",", "read" + key + "("),
+      );
+    }
+    shader.fragmentShader = prefix + shader.fragmentShader;
+  };
+}
+
 function tower(key, x, levels) {
+  const walls = [];
   const lights = [];
   const g = group(city, x, -1, -11);
   const willis = key === "tower";
@@ -445,6 +553,7 @@ function tower(key, x, levels) {
   for (const level of levels) {
     const { h, cols, rows } = level;
     const wall = facade(cols, rows, willis ? "#1e2639" : "#222a40", 0.18);
+    walls.push(wall);
     towerTier(g, wall, level, y);
     const lit = wall.emissiveMap.image,
       ctx = lit.getContext("2d"),
@@ -498,6 +607,7 @@ function tower(key, x, levels) {
     y * 0.8,
     true,
   );
+  packTower(walls);
   merge(g);
   return lights;
 }
@@ -694,6 +804,7 @@ const river = buildRiver({
   trim,
   fixed,
   merge,
+  riverPalette,
 });
 // CTA 5000-series cars. Paint the fluting, glazing and legends at the same
 // scale on each car, with separate geometry for the roof, trucks and cab.
@@ -1419,11 +1530,13 @@ function plant(x, z, s) {
 }
 plant(-3.96, 0.52, 0.89);
 plant(3.88, 0.3, 0.88);
+const covers = [];
 for (let i = 0; i < 4; i++) {
   const book = group(room, 3.68, 1.115 + i * 0.231, 1.52);
   contact(book, 1.59, 1.13, true, -0.112);
   book.rotation.y = (random() - 0.5) * 0.34;
   const cover = grain(["#17605d", "#9b4821", "#283f5b", "#7c1e26"][i]);
+  covers.push(cover);
   for (const sign of [-1, 1])
     box(book, cover, 0, sign * 0.1, 0, 1.34, 0.028, 0.95);
   box(book, cream, 0, 0, 0, 1.261, 0.173, 0.895);
@@ -1469,6 +1582,11 @@ room.traverse((o) => {
 merge(train, trainSides.map(({ face }) => face));
 packFacades(city);
 merge(city, [riverMesh]);
+// Keep these batches in creation order where opaque surfaces touch.
+packGrains([wood, metal, cream]);
+packGrains([graphite, edge, shell]);
+packGrains(covers);
+covers.length = 0;
 merge(keyboard);
 merge(pc, [crt]);
 merge(journalPen);
@@ -2003,6 +2121,23 @@ function pace(interval, now) {
   resizeCanvases();
   warmup = 4;
 }
+// Write depth only inside opaque foreground silhouettes. The exterior
+// pass can then reject hidden fragments before shading the skyline.
+const monitorClip = new T.Matrix4();
+const mask = new T.Mesh(new T.PlaneGeometry(2.45, 1.78), new T.ShaderMaterial({
+  colorWrite: false,
+  uniforms: { monitorClip: { value: monitorClip } },
+  vertexShader: `
+    uniform mat4 monitorClip;
+    void main() {
+      gl_Position = monitorClip * vec4(position, 1.0);
+      gl_Position.z = -0.9 * gl_Position.w;
+    }`,
+  fragmentShader: "void main() { gl_FragColor = vec4(0.0); }",
+}));
+mask.frustumCulled = false;
+mask.renderOrder = -1;
+skyline.add(mask);
 let coveredRows = 0;
 function resize() {
   intervals.length = 0;
@@ -2076,9 +2211,12 @@ function resize() {
   resizeCanvases();
   world.updateMatrixWorld();
   cam.updateMatrixWorld();
-  // The opaque desk covers the bottom of the window at the home pose.
-  // Leave a margin for rounding and skip this on unusually wide screens.
-  const back = new T.Vector3(11, 0.98, -1.85)
+  // Inset the mask within the opaque monitor bezel and clip below the sill.
+  monitorClip.makeTranslation(0, 1.19, 0.64)
+    .premultiply(pc.matrixWorld)
+    .premultiply(cam.matrixWorldInverse)
+    .premultiply(cam.projectionMatrix);
+  const back = new T.Vector3(11, 1.34, -1.87)
     .applyMatrix4(room.matrixWorld).project(cam);
   coveredRows = back.x >= 1
     ? Math.max(0, Math.floor((back.y + 1) * innerHeight / 2) - 2)
@@ -2222,6 +2360,7 @@ function frame(now) {
   renderer.clear();
   if (exterior) {
     drawExterior(paused);
+    mask.visible = !flight;
     const clip = !flight && coveredRows > 0;
     if (clip) {
       renderer.setScissor(0, coveredRows, innerWidth, innerHeight - coveredRows);

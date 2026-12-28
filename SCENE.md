@@ -13,6 +13,10 @@ and navigation remain available if the renderer cannot start.
 
 `merge()` in `js/office3d.js` bakes everything under a group into one mesh per material once the scene is built. Anything that moves, hides or changes color on its own needs its own group or material, or a place in the `keep` list. Wrap a material in `fixed()` only if its color never changes. The skyline shares one window atlas. The two landmark towers keep their own textures because their windows animate.
 
+The bridge palette, desk texture arrays and tower shaders use a per-vertex material slot added by `merge()`. Preserve the order of overlapping opaque materials and the separate transparent contact shadows. The tower shader selects each floor section’s original maps to keep mip filtering unchanged. Check the shader chunks when upgrading Three.js.
+
+At the home camera pose the city pass clips below the sill and writes depth inside the monitor bezel. If the window or monitor geometry changes, update those bounds in `resize()`. The mask is disabled during camera moves.
+
 Each riverbank packs opaque triangles from the river outward. On resize, river.cull() shortens the index ranges using the horizontal field of view. This relies on the city camera staying centered horizontally and looking down negative Z.
 
 Canvases render at up to twice the CSS resolution. `pace()` lowers that when frames run slow, and restores it if the lower resolution does not help. It skips 12 warmup intervals, then checks 30 at a time against an 18 ms threshold.
