@@ -11,7 +11,13 @@ let audio,
 function enableAudio() {
   const Context = window.AudioContext || window.webkitAudioContext;
   audio = new Context();
-  audio.onstatechange = syncSound;
+  audio.onstatechange = () => {
+    syncSound();
+    // Drop whatever was still queued. The next frame picks the sounds up again.
+    if (audio.state === "running") document.dispatchEvent(new Event("deskchange"));
+    else sounds.hush();
+  };
+  sounds.connect(audio);
   const buffer = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate);
   const samples = buffer.getChannelData(0);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
@@ -22,7 +28,7 @@ function enableAudio() {
   filter.frequency.value = 310;
   volume = audio.createGain();
   volume.gain.value = 0;
-  rumble.connect(filter).connect(volume).connect(audio.destination);
+  rumble.connect(filter).connect(volume).connect(sounds.outside);
   rumble.start();
 }
 let soundRequested = false;
@@ -84,8 +90,11 @@ document.addEventListener(
   },
   true,
 );
+// Nothing sounds while the scene is paused, or saves itself up in a hidden tab.
+const audible = () => audio && soundRequested && !document.hidden &&
+  !document.body.classList.contains("paused");
 function clickSound() {
-  if (!audio || !soundRequested) return;
+  if (!audible()) return;
   const tone = audio.createOscillator(),
     gain = audio.createGain(),
     now = audio.currentTime;
@@ -93,12 +102,12 @@ function clickSound() {
   tone.frequency.exponentialRampToValueAtTime(180, now + 0.05);
   gain.gain.setValueAtTime(0.018, now);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
-  tone.connect(gain).connect(audio.destination);
+  tone.connect(gain).connect(sounds.inside);
   tone.start();
   tone.stop(now + 0.07);
 }
 document.addEventListener("click", (event) => {
-  if (event.target.closest("button:not(.coffee)")) clickSound();
+  if (event.target.closest("button:not(.coffee, .lamp)")) clickSound();
 });
 document.addEventListener("visibilitychange", () => {
   if (soundRequested && audio) {
@@ -109,13 +118,14 @@ document.addEventListener("visibilitychange", () => {
 });
 lamp.onclick = () => {
   lamp.ariaPressed = String(lamp.ariaPressed !== "true");
+  sounds.cue("switch", { on: lamp.ariaPressed === "true" });
   document.dispatchEvent(new Event("deskchange"));
 };
 const coffee = document.querySelector(".coffee");
 const message = document.querySelector("#break");
 let previousNote;
 function ceramicTap() {
-  if (!audio || !soundRequested) return;
+  if (!audible()) return;
   const now = audio.currentTime;
   for (const frequency of [1180, 1860, 3160]) {
     const tone = audio.createOscillator();
@@ -124,7 +134,7 @@ function ceramicTap() {
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(10 / frequency, now + 0.003);
     gain.gain.exponentialRampToValueAtTime(0.00001, now + 0.22);
-    tone.connect(gain).connect(audio.destination);
+    tone.connect(gain).connect(sounds.inside);
     tone.start();
     tone.stop(now + 0.23);
   }
