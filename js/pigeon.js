@@ -483,7 +483,20 @@ export function buildPigeon({ T, renderer, world, room, cam, shadow, ledge, busy
     else leave(true);
   }, { passive: true });
 
+  let hat = null;
   return {
+    // A tiny hat, for the day it comes in one. It won't be long either.
+    wear(o) {
+      if (hat) hat.visible = false;
+      hat = o;
+      if (!o) return;
+      o.scale.setScalar(9);
+      o.position.set(0.4, 2.7, 0);
+      o.rotation.z = -0.12;
+      o.visible = true;
+      bones.head.add(o);
+      wait = Math.min(wait, 15);
+    },
     // Between the monitor and the lamp, clear of both at every width.
     place(tall, portrait) {
       spot.x = tall ? 1.48 : portrait ? 1.25 : 1.12;

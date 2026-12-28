@@ -63,13 +63,16 @@ function build(cues, liveries) {
     dry();
     if (weather.exterior.night < 0.7) setHour(21);
   }
-  // Go to that day at this time of day, or back to today.
-  function celebrate(name, month, day, hour) {
-    const then = weather.now, today = new Date();
-    const already = weather.sky.holiday === name;
-    then.setFullYear(today.getFullYear(), month - 1, day);
-    weather.ask({ shift: already ? 0 : then - Date.now(), season: null, mode: null });
-    if (hour !== undefined && !already) setHour(hour);
+  // Go to that day at this time of day, unless it has a better one. That one
+  // isn't carried over to the next day picked.
+  let borrowed = false;
+  function celebrate(name) {
+    const day = days.find(([, key]) => key === name);
+    const then = borrowed ? new Date() : weather.now, year = new Date().getFullYear();
+    borrowed = day?.[4] !== undefined;
+    if (day) then.setFullYear(year, day[2] - 1, typeof day[3] === "function" ? day[3](year) : day[3]);
+    weather.ask({ shift: day ? then - Date.now() : 0, season: null, mode: null });
+    if (borrowed) setHour(day[4]);
   }
   function daytime() {
     dry();
@@ -90,7 +93,10 @@ function build(cues, liveries) {
     };
     return { input, value, row: el("label", {}, el("span", {}, label, value), input) };
   };
-  const time = slider("Time", 1435, 5, (minutes) => setHour(minutes / 60));
+  const time = slider("Time", 1435, 5, (minutes) => {
+    borrowed = false;
+    setHour(minutes / 60);
+  });
   const moon = slider("Moon", 0.99, 0.01, (phase) => weather.ask({ phase }));
   const seasonKeys = seasons.map((name, season) =>
     press(name, () => weather.ask({ season, mode: null })));
@@ -107,11 +113,24 @@ function build(cues, liveries) {
     })));
   const coming = "Next train is on its way";
 
+  // The date of, say, the second Sunday in a month.
+  const nth = (month, weekday, n) => (year) =>
+    1 + (weekday - new Date(year, month - 1, 1).getDay() + 7) % 7 + 7 * (n - 1);
+  // Name, month, day, and the hour to go to where that matters.
   const days = [
-    ["St. Patrick’s", "patrick", 3, 17], ["Halloween", "halloween", 10, 31],
-    ["Christmas", "christmas", 12, 25], ["New Year’s", "newyear", 1, 1, 0.01],
+    ["New Year’s", "newyear", 1, 1, 0.01], ["Valentine’s Day", "valentine", 2, 14],
+    ["St. Patrick’s Day", "patrick", 3, 17], ["April Fools’ Day", "fools", 4, 1],
+    ["Fourth of July", "july4", 7, 4, 21], ["Birthday", "birthday", 8, 7],
+    ["Marathon", "marathon", 10, nth(10, 0, 2), 10], ["Halloween", "halloween", 10, 31],
+    ["Thanksgiving", "thanksgiving", 11, nth(11, 4, 4)], ["Christmas", "christmas", 12, 25],
   ];
-  const dayKeys = days.map(([label, ...day]) => press(label, () => celebrate(...day)));
+  const special = el("select", { ariaLabel: "Special day" },
+    el("option", { value: "", textContent: "Today" }),
+    ...days.map(([textContent, value]) => el("option", { value, textContent })));
+  special.onchange = () => {
+    pause(false);
+    celebrate(special.value);
+  };
 
   // ---------- The desk
   const lampKey = press("Lamp", () => lamp.click());
@@ -138,7 +157,7 @@ function build(cues, liveries) {
     el("div", { className: "stack" }, set("Train", wraps, row(
       press("Send a train", run(() => cues.train(wraps.value), coming)),
       press("With a dark car", run(() => { cues.darkCar(); cues.train(wraps.value); }, coming)),
-    )), set("Holidays", row(...dayKeys))),
+    )), set("Special days", special)),
     set("Desk", row(
       press("Pigeon", run(cues.pigeon), "Press again to shoo it"),
       press("Sparkle", run(cues.sparkle)),
@@ -174,7 +193,7 @@ function build(cues, liveries) {
     moon.value.textContent = phases[Math.round(phase * 8) % 8];
     seasonKeys.forEach((key, i) => (key.ariaPressed = i === season));
     skyKeys.forEach((key, i) => (key.ariaPressed = Object.values(skies)[i] === mode));
-    dayKeys.forEach((key, i) => (key.ariaPressed = days[i][1] === holiday));
+    special.value = holiday;
     lampKey.ariaPressed = lamp.ariaPressed;
     soundKey.ariaPressed = sound.ariaPressed;
     motionKey.ariaPressed = !document.body.classList.contains("paused");

@@ -1,12 +1,14 @@
-import { buildRiver } from "./river.js?v=16";
+import { buildRiver } from "./river.js?v=17";
 import { buildClassics } from "./skyline.js?v=1";
 import { buildLights } from "./lights.js?v=1";
 import { buildNightlife, chance } from "./nightlife.js?v=1";
 import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
-import { buildFireworks, buildHat, buildPumpkin, buildTree } from "./holidays.js?v=2";
-import { buildPigeon } from "./pigeon.js?v=1";
+import {
+  buildCake, buildChocolates, buildFireworks, buildFlags, buildHat, buildPie, buildPumpkin, buildTree,
+} from "./holidays.js?v=3";
+import { buildPigeon } from "./pigeon.js?v=2";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
 import * as T from "./three/three.module.min.js";
@@ -809,6 +811,9 @@ blocks[FILLER] = "#c9c3d6";
 blocks[FLASH] = "#ffffff";
 const gameCols = 10;
 let gameLength = Infinity;
+const sweetheart = [
+  ".XXX..XXX.", "XooXXXXXXX", "XoXXXXXXXX", "XXXXXXXXXX", ".XXXXXXXX.", "..XXXXXX..", "...XXXX...", "....XX....",
+];
 function marquee(tiers, lower, beacon) {
   // Tiers run from the top down, each with its own window canvas.
   const rows = tiers.reduce((sum, { rows }) => sum + rows, 0);
@@ -824,12 +829,12 @@ function marquee(tiers, lower, beacon) {
     officeLights.board(tier.base, tier.cols, -1, () => (stale = true));
   }
   const brightness = 1.275;
-  let game = null, seed = 0, shown = "";
-  function paint(playing) {
+  let game = null, seed = 0, shown = "", heart = "";
+  function paint(playing, loving) {
     stale = false;
     // The tower shares one brightness, raised so the blocks show by day. Dim the
     // windows to cancel that out, so the building itself looks no different.
-    const usual = playing ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
+    const usual = playing || loving ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
     for (const { wall, lit, base } of [...tiers, ...lower]) {
       const c = lit.getContext("2d");
       c.fillStyle = "#000";
@@ -838,6 +843,15 @@ function marquee(tiers, lower, beacon) {
       c.drawImage(base, 0, 0);
       c.globalAlpha = 1;
       wall.emissiveMap.needsUpdate = true;
+    }
+    if (loving) {
+      // Valentine's Day: a heart, one window to a square.
+      const { lit, cols } = tiers[1], c = lit.getContext("2d");
+      sweetheart.forEach((line, y) => [...line].forEach((on, x) => {
+        if (on === ".") return;
+        c.fillStyle = on === "o" ? "#ff9db0" : "#ff3558";
+        c.fillRect((x + (cols - 10) / 2) * 8, y * 10, 7.5, 9.5);
+      }));
     }
     if (!playing) return;
     let above = 0;
@@ -856,10 +870,12 @@ function marquee(tiers, lower, beacon) {
   }
   return (time) => {
     if (time < 0) {
-      if (game || stale) paint(false);
+      const loving = holiday === "valentine", mood = loving ? "heart" + windowGlow : "";
+      if (game || stale || mood !== heart) paint(false, loving);
+      heart = mood;
       game = null;
       gameLength = Infinity;
-      shared.emissiveIntensity = windowGlow;
+      shared.emissiveIntensity = loving ? brightness : windowGlow;
       beacon.update(-1);
       return;
     }
@@ -1360,6 +1376,8 @@ wrap.emissive.set(0xffffff);
 let queue = [], wrapped = -1, lastPass = null;
 // The next train can be sent early, wearing a livery picked in advance.
 let nextWrap = null, trainSoon = false, headStart = 0;
+// Which way it faces, which on April Fools' Day is not the way it goes.
+let trainWay = 1;
 cues.train = (name) => {
   nextWrap = name || null;
   trainSoon = true;
@@ -1622,7 +1640,8 @@ function updateLighting() {
   skyline.fog.far = cityCam.position.z + scale * (78 - 13 * clouds - 6 * dusk);
   water.color.set(0xffdbcb).lerp(new T.Color(0xe5f4ff), day)
     .lerp(new T.Color(holiday === "patrick" ? 0x9ab89a : 0x727eac), night);
-  river.light(glow, day, night, water.color, snow, season, rain, holiday === "patrick");
+  river.light(glow, day, night, water.color, snow, season, rain, holiday,
+    holiday === "marathon" && hour >= 7 && night < 0.3);
   ledgeSnow.visible = trainSnow.visible = snow;
   snowCover.value = pane.uniforms.frost.value = snow ? 1 : 0;
   pane.uniforms.rain.value = rain ? 1 : 0;
@@ -2429,7 +2448,16 @@ const pigeon = buildPigeon({
 cues.pigeon = pigeon.come;
 // Some days have their own lamp, or something else on the desk.
 const decorations = {};
-let holiday = "", stand = null, fireworks = null;
+let holiday = "", stand = null, treat = null, fireworks = null;
+const treatButton = document.querySelector(".treat");
+treatButton.onclick = () => {
+  treat.press();
+  treatButton.ariaLabel = treat.name;
+  requestDraw();
+};
+const treats = {
+  july4: buildFlags, valentine: buildChocolates, thanksgiving: buildPie, birthday: buildCake,
+};
 const usualLamp = {
   name: "Desk lamp", glow: light.color.getHex(), bulb: light.position.toArray(), power: 1,
   object: lampTarget.object, size: [lampTarget.w, lampTarget.h],
@@ -2457,8 +2485,25 @@ function decorate() {
   light.position.fromArray(bulb);
   lampTarget.object = stand ? stand.middle : usualLamp.object;
   [lampTarget.w, lampTarget.h] = size;
-  if (holiday === "newyear") {
-    const hat = decorations.newyear ??= buildHat({ T });
+  treat = null;
+  if (treats[holiday]) {
+    treat = decorations[holiday] ??= treats[holiday]({ T, texture });
+    const { object, wide, size, middle } = treat;
+    if (!object.parent) {
+      room.add(object);
+      contact(object, wide, wide);
+      if (size) target(treatButton, group(object, 0, middle, 0), ...size);
+    }
+    object.visible = true;
+  }
+  // Something to eat takes the place of the coffee.
+  mug.visible = mugShadow.visible = !treat?.food;
+  coffee.hidden = !mug.visible;
+  treatButton.hidden = !treat?.press;
+  if (treat?.press) treatButton.ariaLabel = treat.name;
+  pigeon.wear(holiday === "fools" ? decorations.tiny ??= buildHat({ T }) : null);
+  if (holiday === "newyear" || holiday === "birthday") {
+    const hat = decorations.hat ??= buildHat({ T });
     // Perched on the corner of the monitor.
     hat.scale.setScalar(0.8);
     hat.position.set(0.86, 2.127, 0.46);
@@ -3377,6 +3422,15 @@ function resize() {
   deskLamp.position.x = portrait ? 2.94 : 2.58;
   mug.scale.setScalar(tall ? 1.65 : 1);
   mug.position.set(tall ? 1.87 : portrait ? 2.24 : 1.68, 1, tall ? 0.82 : 0.49);
+  // Where the mug was, or else between it and the monitor. A phone only has
+  // room for that in front.
+  if (treat?.food) {
+    treat.object.position.set(mug.position.x + (tall ? -0.1 : 0.15), 1, mug.position.z - (tall ? 0.05 : 0.2));
+    treat.object.scale.setScalar(tall ? 1.3 : 1.12);
+  } else if (treat) {
+    treat.object.position.set(tall ? -0.85 : portrait ? 0.62 : 0.72, 1, tall ? 3.3 : portrait ? 0.1 : -0.22);
+    treat.object.scale.setScalar(tall ? 1.1 : 1);
+  }
   // Make room for the grin where the desk is narrow.
   if (holiday === "halloween") mug.position.x -= tall ? 0.42 : portrait ? 0.3 : 0;
   mugShadow.position.set(mug.position.x, 1.003, mug.position.z);
@@ -3536,6 +3590,7 @@ function frame(now) {
     !(flight?.id === "projects" && flight.progress > 0) &&
     (paused || elapsed % 1.08 < 0.59);
   pigeon.update(paused ? 0 : dt);
+  treat?.update?.(elapsed, paused);
   const lift = paused
     ? 0
     : Math.sin(Math.PI * Math.min(1, (elapsed - bounce) / 0.52));
@@ -3544,6 +3599,8 @@ function frame(now) {
   mug.rotation.z = 0.07 * lift;
   for (let i = 0; i < steam.length; i++) {
     let p = (elapsed * 0.48 + i / 6) % 1;
+    // Upside down for April Fools' Day.
+    if (holiday === "fools") p = 1 - p;
     steam[i].position.set(0.095 * Math.sin(8 * p + i), 0.62 + p * 0.62, 0);
     steam[i].material.opacity = 0.19 * Math.sin(p * Math.PI);
   }
@@ -3558,19 +3615,21 @@ function frame(now) {
     progress = (timetable % 20) / 12;
   const direction = pass % 2 ? -1 : 1;
   const run = Math.max(31, 14 * home.aspect + 4);
-  train.position.x = (progress * (2 * run + carPitch * 6 * trainScale) - run) * direction;
   if (pass !== lastPass) {
-    train.scale.x = direction * trainScale;
-    dressTrain(pass, direction);
+    trainWay = holiday === "fools" ? -direction : direction;
+    train.scale.x = trainWay * trainScale;
+    dressTrain(pass, trainWay);
   }
+  train.position.x = (progress * (2 * run + carPitch * 6 * trainScale) - run -
+    (trainWay === direction ? 0 : 5 * carPitch * trainScale)) * direction;
   train.visible = progress < 1;
   if (blinkAt !== null) {
-    const across = train.position.x * direction - darkCar * carPitch * trainScale;
+    const across = (train.position.x - trainWay * darkCar * carPitch * trainScale) * direction;
     const age = (across - blinkAt) * 12 / (2 * run + carPitch * 6 * trainScale);
     if (age > 0) lightCars(stutterAt(age));
     if (age > stutterTime) blinkAt = null;
   }
-  reflectTrain(direction);
+  reflectTrain(trainWay);
   if (volume && audio.state === "running")
     volume.gain.setTargetAtTime(
       resting
@@ -3584,14 +3643,15 @@ function frame(now) {
   renderer.clear();
   if (exterior) {
     nightlife.update(dt, paused, weather.exterior, coveredSides);
-    if (holiday === "newyear") setOff();
+    if (holiday === "newyear" || holiday === "july4") setOff();
     if (fireworks) {
       const { night, rain, hour } = weather.exterior;
       // Not in the small hours of the 31st, when the party is still to come.
       const eve = weather.now.getMonth() === 11;
-      const on = holiday === "newyear" && night > 0.6 && !rain && !(eve && hour < 12);
-      fireworks.update(dt, paused, on, on && !eve && hour < 0.5,
-        0.425 * innerWidth / innerHeight * (27 + 78 * city.scale.x) / city.scale.x);
+      const july = holiday === "july4";
+      const on = (july || holiday === "newyear") && night > 0.6 && !rain && !(eve && hour < 12);
+      fireworks.update(dt, paused, on, on && !eve && (july ? hour >= 21.5 && hour < 22 : hour < 0.5),
+        0.425 * innerWidth / innerHeight * (27 + 78 * city.scale.x) / city.scale.x, july);
     }
     drawExterior(paused);
     mask.visible = !flight;
@@ -3621,7 +3681,7 @@ function frame(now) {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=2").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=3").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();

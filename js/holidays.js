@@ -1,6 +1,7 @@
 // What the holidays bring: a jack-o'-lantern or a small tree in place of the
-// desk lamp, and a party hat and fireworks for the new year. Each is built the
-// first time its day comes round, and draws nothing on any other.
+// desk lamp, something small beside the coffee or in its place, a party hat, and fireworks.
+// Each is built the first time its day comes round, and draws nothing on any
+// other.
 
 // Gather flat-shaded pieces into one mesh, with their colors in the vertices.
 function gather(T, material) {
@@ -270,14 +271,17 @@ export function buildFireworks({ T, city, chance }) {
     [0xffd77a, 0xfff3cf], [0xff6a5e, 0xffc27a], [0x7cc8ff, 0xe8f6ff],
     [0x8fe88f, 0xfff0b0], [0xd99aff, 0xffd0ee], [0xffb547, 0xff7a4a],
   ].map((pair) => pair.map((color) => new T.Color(color)));
+  const flag = [[0xff5a50, 0xffb0a0], [0xf4f4ff, 0xffffff], [0x5f8dff, 0xc4d8ff]]
+    .map((pair) => pair.map((color) => new T.Color(color)));
   const at = new T.Matrix4(), tint = new T.Color();
   let shells = [], wait = 1, left = 0;
-  function launch() {
+  function launch(july) {
     // Some hang and droop like a willow, and the rest open round.
     const willow = chance() < 0.25;
     shells.push({
       age: 0, willow, x: chance() * 2 - 1, high: chance(), size: (willow ? 7.5 : 6) * (0.75 + 0.5 * chance()),
-      palette: willow ? palettes[0] : palettes[Math.floor(chance() * palettes.length)],
+      palette: july ? flag[Math.floor(chance() * 3)]
+        : willow ? palettes[0] : palettes[Math.floor(chance() * palettes.length)],
       last: willow ? 3.2 : 2.3, turn: chance() * 6,
     });
   }
@@ -287,15 +291,16 @@ export function buildFireworks({ T, city, chance }) {
       left = 12;
       wait = 0;
     },
-    // on after dark, and midnight for the half hour that hardly stops.
-    update(dt, still, on, midnight, half) {
+    // on after dark, and midnight for the half hour that hardly stops. In July
+    // they are red, white and blue.
+    update(dt, still, on, midnight, half, july) {
       if (!still) {
         wait -= dt;
         if (wait < 0 && (on || left > 0)) {
           // A few go up together, then a short breath before the next.
           if (left <= 0) left = 3 + Math.floor(chance() * 4);
           left--;
-          if (shells.length < most) launch();
+          if (shells.length < most) launch(july);
           wait = midnight ? 0.25 + 0.5 * chance() : left > 0 ? 0.4 + 0.9 * chance() : 2 + 4 * chance();
         }
         for (const shell of shells) shell.age += dt;
@@ -343,6 +348,201 @@ export function buildFireworks({ T, city, chance }) {
       }
       o.count = count;
       o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true;
+    },
+  };
+}
+
+// ---------- Small things that sit on the desk for a day
+// The Fourth of July: two flags on sticks in a striped tin cup.
+export function buildFlags({ T, texture }) {
+  const o = new T.Group();
+  const parts = gather(T, painted(T));
+  [0x2b3f73, 0xf0e8d8, 0xb8383a].forEach((color, i) =>
+    parts.add(new T.CylinderGeometry(0.15 + 0.008 * i, 0.142 + 0.008 * i, 0.1, 9), color, 0, 0.05 + i * 0.1, 0));
+  parts.add(new T.CylinderGeometry(0.14, 0.14, 0.01, 9), 0x2a2430, 0, 0.301, 0);
+  const cloth = texture(130, 78, (c) => {
+    for (let i = 0; i < 13; i++) {
+      c.fillStyle = i % 2 ? "#f4ecdf" : "#c23a3e";
+      c.fillRect(0, i * 6, 130, 6);
+    }
+    c.fillStyle = "#2b3f73";
+    c.fillRect(0, 0, 54, 42);
+    c.fillStyle = "#f4ecdf";
+    for (let y = 0; y < 5; y++)
+      for (let x = 0; x < 6 - (y % 2); x++) c.fillRect(5 + x * 8.4 + (y % 2) * 4.2, 5 + y * 7.4, 3, 3);
+  }, true);
+  cloth.side = T.DoubleSide;
+  cloth.flatShading = true;
+  for (const [lean, turn, tall, z] of [[0.24, 0.12, 1.02, 0.02], [-0.2, -0.3, 0.82, -0.04]]) {
+    const stick = new T.Group();
+    stick.position.set(0, 0.06, z);
+    stick.rotation.set(0, turn, -lean);
+    // The sticks go in with the cup, turned to match.
+    parts.add(new T.CylinderGeometry(0.012, 0.012, tall, 5), 0xd2a766,
+      Math.sin(lean) * (tall / 2) * Math.cos(turn), 0.06 + (tall / 2) * Math.cos(lean), z - Math.sin(lean) * (tall / 2) * Math.sin(turn),
+      [0, turn, -lean]);
+    const w = 0.47, h = 0.29, geometry = new T.PlaneGeometry(w, h, 5, 1);
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const along = p.getX(i) / w + 0.5;
+      p.setXYZ(i, along * w, p.getY(i) - 0.05 * along * along, 0.045 * Math.sin(along * 6));
+    }
+    const flag = new T.Mesh(geometry, cloth);
+    flag.position.y = tall - h / 2 - 0.02;
+    flag.castShadow = true;
+    // The second one flies the other way, clear of the first.
+    if (lean < 0) flag.rotation.y = Math.PI - 0.25;
+    stick.add(flag);
+    o.add(stick);
+  }
+  const cup = parts.mesh();
+  cup.castShadow = true;
+  o.add(cup);
+  return { object: o, wide: 0.7 };
+}
+
+// Valentine's Day: a heart-shaped box of chocolates with its lid beside it.
+export function buildChocolates({ T }) {
+  const parts = gather(T, painted(T));
+  const heart = (size, height) => {
+    const shape = new T.Shape();
+    for (const [i, [x, y]] of [
+      [0, -0.5], [0.42, -0.08], [0.5, 0.18], [0.38, 0.4], [0.18, 0.42], [0, 0.26],
+      [-0.18, 0.42], [-0.38, 0.4], [-0.5, 0.18], [-0.42, -0.08],
+    ].entries()) shape[i ? "lineTo" : "moveTo"](x * size, y * size);
+    shape.closePath();
+    return new T.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+  };
+  const flat = -Math.PI / 2;
+  parts.add(heart(0.8, 0.13), 0xb8283c, 0, 0, 0, [flat, 0, 0.12]);
+  parts.add(heart(0.7, 0.006), 0xf3c9c6, 0, 0.13, 0, [flat, 0, 0.12]);
+  for (const [x, z, color, kind] of [
+    [-0.18, -0.15, 0x4a2a20, 0], [0.02, -0.06, 0x7a4a30, 1], [0.2, -0.13, 0xe9d3b4, 0],
+    [-0.13, 0.05, 0x7a4a30, 1], [0.13, 0.07, 0x4a2a20, 0], [0.0, 0.2, 0xe9d3b4, 1],
+  ]) {
+    if (kind) parts.add(new T.CylinderGeometry(0.045, 0.062, 0.075, 7), color, x, 0.17, z);
+    else parts.add(new T.BoxGeometry(0.105, 0.075, 0.105), color, x, 0.17, z, [0, x * 4, 0]);
+    parts.add(new T.BoxGeometry(0.06, 0.012, 0.018), kind ? 0x3a2018 : 0xd98a92, x, 0.212, z, [0, 0.7, 0]);
+  }
+  // The lid leans on the back of the box.
+  const lid = [-0.72, 0.42, -0.1];
+  parts.add(heart(0.84, 0.05), 0xcf3a4c, 0.36, 0.045, -0.26, lid);
+  const box = parts.mesh();
+  box.castShadow = true;
+  const o = new T.Group();
+  o.add(box);
+  return { object: o, wide: 1.15, food: true };
+}
+
+// Thanksgiving: a slice of pumpkin pie with a little whipped cream.
+export function buildPie({ T }) {
+  const parts = gather(T, painted(T));
+  parts.add(new T.CylinderGeometry(0.4, 0.26, 0.05, 11), 0xe8dcc6, 0, 0.025, 0);
+  parts.add(new T.CylinderGeometry(0.29, 0.29, 0.012, 11), 0xd5c6ab, 0, 0.05, 0);
+  // A wedge between two heights, wider and further out at the top.
+  const wedge = (low, high, near, far, spread) => {
+    const steps = 3, at = (i, r, y) => {
+      const a = (i / steps - 0.5) * spread;
+      return [Math.sin(a) * r, y, -Math.cos(a) * r];
+    };
+    const tip = 0.3, points = [];
+    const move = ([x, y, z]) => [x, y, z + tip];
+    for (let i = 0; i < steps; i++) {
+      const [a, b, c, d] = [at(i, near, low), at(i + 1, near, low), at(i, far, high), at(i + 1, far, high)].map(move);
+      points.push([0, high, tip], d, c, a, c, d, a, d, b);
+    }
+    for (const [i, flip] of [[0, false], [steps, true]]) {
+      const bottom = move(at(i, near, low)), top = move(at(i, far, high));
+      const side = [[0, low, tip], bottom, top, [0, low, tip], top, [0, high, tip]];
+      points.push(...(flip ? side : [side[0], side[2], side[1], side[3], side[5], side[4]]).map((p) => p));
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(points.flat(), 3));
+    return g;
+  };
+  const turn = [0, 0.75, 0];
+  parts.add(wedge(0.055, 0.085, 0.5, 0.52, 0.95), 0xc98f4e, 0, 0, 0, turn);
+  parts.add(wedge(0.085, 0.215, 0.51, 0.53, 0.93), 0xc2651f, 0, 0, 0, turn);
+  // The crimped edge of the crust, in chunks around the back.
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 4 - 0.5) * 0.86, x = Math.sin(a) * 0.55, z = 0.3 - Math.cos(a) * 0.55;
+    const c = Math.cos(0.75), s = Math.sin(0.75);
+    parts.add(new T.BoxGeometry(0.115, 0.2, 0.075), i % 2 ? 0xd9a561 : 0xe2b271,
+      x * c + z * s, 0.16, -x * s + z * c, [0, 0.75 - a, 0]);
+  }
+  const cream = new T.IcosahedronGeometry(0.09, 0);
+  parts.add(cream, 0xfaf3e6, 0.02, 0.25, 0.0, [0.3, 0.2, 0], [1.15, 0.75, 1.15]);
+  parts.add(cream, 0xffffff, 0.025, 0.315, 0.0, [0.8, 1, 0.3], [0.7, 0.6, 0.7]);
+  const slice = parts.mesh();
+  slice.castShadow = true;
+  const o = new T.Group();
+  o.add(slice);
+  return { object: o, wide: 1.0, food: true };
+}
+
+// A birthday: a small cake, with candles to blow out and light again.
+export function buildCake({ T }) {
+  const o = new T.Group();
+  const parts = gather(T, painted(T));
+  parts.add(new T.CylinderGeometry(0.42, 0.3, 0.05, 11), 0xe8dcc6, 0, 0.025, 0);
+  parts.add(new T.CylinderGeometry(0.29, 0.29, 0.24, 12), 0x8a5636, 0, 0.17, 0);
+  parts.add(new T.CylinderGeometry(0.293, 0.293, 0.035, 12), 0xf4e6d0, 0, 0.16, 0);
+  parts.add(new T.CylinderGeometry(0.3, 0.31, 0.07, 12), 0x69b3c4, 0, 0.3, 0);
+  // Icing runs down the side, further in some places.
+  for (let i = 0; i < 6; i++) {
+    const a = ((i * 2 + 0.5) / 12) * 2 * Math.PI, long = [0.09, 0.13, 0.07][i % 3];
+    parts.add(new T.BoxGeometry(0.1, long, 0.04), 0x69b3c4,
+      Math.sin(a) * 0.283, 0.29 - long / 2, Math.cos(a) * 0.283, [0, a, 0]);
+  }
+  const candles = [[-0.13, 0.05, 0xf2c14e], [0.02, -0.1, 0xe0584a], [0.14, 0.07, 0xf4e6d0]];
+  for (const [x, z, color] of candles) parts.add(new T.CylinderGeometry(0.018, 0.018, 0.2, 6), color, x, 0.43, z);
+  const cake = parts.mesh();
+  cake.castShadow = true;
+  o.add(cake);
+  const flames = candles.map(([x, z]) => {
+    const flame = gather(T, new T.MeshBasicMaterial({ vertexColors: true }));
+    flame.add(new T.OctahedronGeometry(0.032, 0), 0xffb03a, 0, 0.035, 0, [0, 0, 0], [0.85, 1.7, 0.85]);
+    flame.add(new T.OctahedronGeometry(0.018, 0), 0xfff3b8, 0, 0.026, 0.017, [0, 0, 0], [0.8, 1.6, 0.8]);
+    const mesh = flame.mesh();
+    mesh.position.set(x, 0.535, z);
+    o.add(mesh);
+    return mesh;
+  });
+  const smoke = candles.map(([x, z]) => {
+    const puff = new T.Mesh(new T.OctahedronGeometry(0.035, 0),
+      new T.MeshBasicMaterial({ color: 0xcfd0dc, transparent: true, opacity: 0, depthWrite: false }));
+    puff.userData.at = [x, z];
+    puff.visible = false;
+    o.add(puff);
+    return puff;
+  });
+  let lit = true, out = null;
+  return {
+    object: o, wide: 1.05, food: true, size: [0.95, 0.75], middle: 0.32,
+    get name() {
+      return lit ? "Blow out the candles" : "Light the candles";
+    },
+    press() {
+      lit = !lit;
+      out = null;
+    },
+    update(time, still) {
+      flames.forEach((flame, i) => {
+        flame.visible = lit;
+        flame.scale.set(1, 1 + 0.14 * Math.sin(time * 9 + i * 2) + 0.08 * Math.sin(time * 14.3 + i), 1);
+        flame.rotation.z = 0.1 * Math.sin(time * 5.1 + i * 1.7);
+      });
+      if (!lit && out === null) out = still ? -9 : time;
+      const age = lit ? 9 : time - out;
+      smoke.forEach((puff, i) => {
+        const t = age / 1.9 - i * 0.07;
+        puff.visible = t > 0 && t < 1;
+        if (!puff.visible) return;
+        const [x, z] = puff.userData.at;
+        puff.position.set(x + 0.05 * Math.sin(t * 7 + i), 0.55 + 0.45 * t, z);
+        puff.scale.setScalar(0.7 + t);
+        puff.material.opacity = 0.5 * (1 - t);
+      });
     },
   };
 }

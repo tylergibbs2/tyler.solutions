@@ -5,12 +5,17 @@ const weather = (() => {
   const sky = surface.getContext("2d");
   // By month and day, on the visitor's own calendar.
   const holidays = {
-    "12-31": "newyear", "1-1": "newyear", "3-17": "patrick", "10-31": "halloween", "12-24": "christmas", "12-25": "christmas",
+    "1-1": "newyear", "2-14": "valentine", "4-1": "fools", "7-4": "july4", "8-7": "birthday",
+    "3-17": "patrick", "10-31": "halloween", "12-24": "christmas", "12-25": "christmas",
+    "12-31": "newyear",
   };
   function holidayOn(date) {
     const month = date.getMonth() + 1, day = date.getDate();
     // Chicago dyes the river for the parade, on the last Saturday up to the 17th.
     if (month === 3 && date.getDay() === 6 && day > 10 && day <= 17) return "patrick";
+    // The marathon is on the second Sunday of October.
+    if (month === 10 && date.getDay() === 0 && day > 7 && day <= 14) return "marathon";
+    if (month === 11 && date.getDay() === 4 && day > 21 && day <= 28) return "thanksgiving";
     return holidays[month + "-" + day] ?? "";
   }
   let holiday, season, night, mode, day, hour, skyX, moonlight;
@@ -37,10 +42,11 @@ const weather = (() => {
     night = clamp((0.15 - sun) / 1.35);
     day = clamp((sun - 0.25) / 1.85);
     mode = ["Snow", "Rain", "Clear", "Autumn leaves"][season];
-    if (season === 2 && (now.getDate() + Math.floor(hour / 4)) % 5 === 0)
+    // It never rains on a holiday.
+    if (season === 2 && !holiday && (now.getDate() + Math.floor(hour / 4)) % 5 === 0)
       mode = "Rain";
     // Four spring days in ten are wet, never more than two in a row.
-    if (season === 1 && (now.getDate() * 7 + month * 3) % 10 >= 4) mode = "Clear";
+    if (season === 1 && (holiday || (now.getDate() * 7 + month * 3) % 10 >= 4)) mode = "Clear";
     mode = asked.mode ?? mode;
     darkness = night;
     const w = innerWidth,

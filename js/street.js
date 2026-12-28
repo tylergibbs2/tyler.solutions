@@ -60,7 +60,7 @@ const mix = [
 ];
 
 export function traffic(T, city) {
-  const { boxes, begin, put, end } = crowd(T, city, 420);
+  const { boxes, begin, put, end } = crowd(T, city, 760);
   boxes.position.y = 1.73;
   // What the headlights throw ahead at night: a beam in the air, seen from the
   // side, a pool on the road and the glare of the lamp, all in one draw.
@@ -149,13 +149,42 @@ export function traffic(T, city) {
     const last = cars[cars.length - 1];
     if (!last || last.at - last.half > last.gap - 42) cars.push(car(-43.5, last?.speed));
   }
-  function draw(c, dir, glow, snowing, dark) {
+  // The marathon takes over the road by day. Everyone runs the same way, and
+  // each trip across is somebody new.
+  const vests = [0xff5a3c, 0xf5e63d, 0x3fc7e8, 0xff7fb0, 0x6fdc5a, 0xf4f1ea, 0x8f6fe0, 0xff9a2e, 0x2f5fd0];
+  const runners = Array.from({ length: 70 }, (_, i) => ({
+    start: i * 0.55 + 0.4 * roll(i, 60), z: (roll(i, 61) - 0.5) * 1.25, pace: 1.5 + 0.65 * roll(i, 62),
+  }));
+  function run({ start, z, pace }, i, time, glow) {
+    const along = start + pace * time, span = 38;
+    const x = along % span - span / 2, id = i + 211 * Math.floor(along / span);
+    const size = 0.98 + 0.14 * roll(id, 63), bright = 1.08 + 0.75 * glow;
+    const phase = time * (8.6 + 1.2 * roll(id, 64)) + i;
+    const lift = 0.02 + 0.035 * Math.abs(Math.cos(phase));
+    const part = (color, dx, y, dz, w, h, d, rz = 0) =>
+      put(color, bright, x + dx * size, lift + y * size, z + dz * size, w * size, h * size, d * size, 0, 0, rz);
+    const skin = pick(skins, roll(id, 65)), hip = 0.25;
+    part(pick(vests, roll(id, 66)), 0.02, hip + 0.105, 0, 0.1, 0.2, 0.14, -0.12);
+    part(pick(trousers, roll(id, 67)), 0, hip, 0, 0.105, 0.07, 0.145);
+    part(skin, 0.05, hip + 0.265, 0, 0.1, 0.11, 0.098);
+    part(roll(id, 68) < 0.3 ? pick(accents, roll(id, 69)) : pick(hairs, roll(id, 70)),
+      0.04, hip + 0.315, 0, 0.115, 0.05, 0.112);
+    for (const side of [-1, 1]) {
+      const swing = 0.75 * Math.sin(phase) * side, bend = swing - 0.35 - 0.75 * Math.max(0, -Math.cos(phase) * side);
+      const kneeX = 0.12 * Math.sin(swing), kneeY = hip - 0.12 * Math.cos(swing);
+      part(skin, kneeX / 2, (hip + kneeY) / 2, side * 0.04, 0.056, 0.13, 0.056, swing);
+      part(skin, kneeX + 0.06 * Math.sin(bend), kneeY - 0.06 * Math.cos(bend), side * 0.04, 0.044, 0.13, 0.044, bend);
+      // Elbows bent, swinging against the legs.
+      part(skin, 0.04 - 0.07 * Math.sin(phase) * side, hip + 0.1, side * 0.095, 0.14, 0.04, 0.04, 0.45 - 0.5 * swing);
+    }
+  }
+  function draw(c, dir, glow, snowing, dark, way) {
     const x = c.at * dir, z = dir * 0.45;
     if (Math.abs(x) > 40) return;
     const lit = 1.08 + 0.75 * glow;
     const lamp = 1 + 3.2 * glow;
     const part = (color, dx, y, w, h, d, dz = 0, bright = lit, rz = 0) =>
-      put(color, bright, x + dx * dir, y, z + dz, w, h, d, 0, 0, rz * dir);
+      put(color, bright, x + dx * way, y, z + dz, w, h, d, 0, 0, rz * way);
     const { half } = c;
     const { wheels } = vehicles[c.kind];
     let paint = c.paint, top = 0.56, nose = 0.27;
@@ -235,22 +264,24 @@ export function traffic(T, city) {
     part(0xffecb0, half - 0.02, nose + 0.05 * dark, 0.05 + 0.03 * dark, 0.07 + 0.03 * dark, 0.1 + 0.02 * dark, 0.2,
       lamp + 1.5 * dark);
     if (dark && beams.count < 60)
-      beams.setMatrixAt(beams.count++, throwing.makeScale(dir, 1, 1).setPosition(x + half * dir, nose, z));
+      beams.setMatrixAt(beams.count++, throwing.makeScale(way, 1, 1).setPosition(x + half * way, nose, z));
     part(c.braking > 0 ? 0xff3b28 : 0x9e2a24, 0.02 - half, nose, 0.05, 0.07, 0.1, 0.2,
       c.braking > 0 ? 1.5 + 2.5 * glow : 1 + 1.4 * glow);
     if (snowing && c.snowy) part(0xf1f5ff, -0.1, top + 0.02, half * 1.05, 0.045, 0.46);
   }
   let before = null;
-  return (time, glow, { season, raining }) => {
+  return (time, glow, { season, raining, racing, backward }) => {
     const dt = before === null ? 0 : Math.max(0, Math.min(0.1, time - before));
     before = time;
     begin();
     // Headlights come on at dusk, or in the rain.
     const dark = Math.max(raining ? 0.35 : 0, Math.min(1, Math.max(0, (glow - 0.3) / 0.4)));
     beams.count = 0;
-    for (const lane of lanes) {
+    if (racing) runners.forEach((runner, i) => run(runner, i, time, glow));
+    else for (const lane of lanes) {
       if (dt) drive(lane, dt, time);
-      for (const c of lane.cars) draw(c, lane.dir, glow, season === 0, dark);
+      // On April Fools' Day everyone drives in reverse.
+      for (const c of lane.cars) draw(c, lane.dir, glow, season === 0, dark, backward ? -lane.dir : lane.dir);
     }
     end();
     beams.visible = beams.count > 0;
