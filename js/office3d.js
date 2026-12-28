@@ -1376,8 +1376,9 @@ wrap.emissive.set(0xffffff);
 let queue = [], wrapped = -1, lastPass = null;
 // The next train can be sent early, wearing a livery picked in advance.
 let nextWrap = null, trainSoon = false, headStart = 0;
-// Which way it faces, which on April Fools' Day is not the way it goes.
-let trainWay = 1;
+// On April Fools' Day it crosses on its roof.
+let overturned = false;
+const trainHeight = train.position.y;
 cues.train = (name) => {
   nextWrap = name || null;
   trainSoon = true;
@@ -1414,7 +1415,7 @@ function lightCars(blink = 0) {
       side.emissiveIntensity = wrap.emissiveIntensity * (i === darkCar ? blink : 1);
   });
 }
-function dressTrain(pass, direction) {
+function dressTrain(pass, way, direction) {
   // Show every livery once, in a new order each round, before any repeats.
   if (!queue.length) {
     const shown = wrap.name;
@@ -1441,7 +1442,7 @@ function dressTrain(pass, direction) {
     const c = map.image.getContext("2d");
     c.save();
     // Mirrored for a train running the other way, as in carSide().
-    if (direction < 0) {
+    if (way < 0) {
       c.translate(1024, 0);
       c.scale(-1, 1);
     }
@@ -1450,7 +1451,7 @@ function dressTrain(pass, direction) {
     map.needsUpdate = true;
   }
   trainSides.forEach(({ face, sides }, i) => {
-    face.material = i === wrapped ? wrap : sides[direction === 1 ? 0 : 1];
+    face.material = i === wrapped ? wrap : sides[way === 1 ? 0 : 1];
   });
   darkenCar(direction);
   lastPass = pass;
@@ -3616,20 +3617,23 @@ function frame(now) {
   const direction = pass % 2 ? -1 : 1;
   const run = Math.max(31, 14 * home.aspect + 4);
   if (pass !== lastPass) {
-    trainWay = holiday === "fools" ? -direction : direction;
-    train.scale.x = trainWay * trainScale;
-    dressTrain(pass, trainWay);
+    // Half a turn puts the wheels up and the last car first, so mirror it back.
+    overturned = holiday === "fools";
+    const way = overturned ? -direction : direction;
+    train.scale.x = way * trainScale;
+    train.rotation.z = overturned ? Math.PI : 0;
+    train.position.y = trainHeight + (overturned ? 1.35 * trainScale : 0);
+    dressTrain(pass, way, direction);
   }
-  train.position.x = (progress * (2 * run + carPitch * 6 * trainScale) - run -
-    (trainWay === direction ? 0 : 5 * carPitch * trainScale)) * direction;
+  train.position.x = (progress * (2 * run + carPitch * 6 * trainScale) - run) * direction;
   train.visible = progress < 1;
   if (blinkAt !== null) {
-    const across = (train.position.x - trainWay * darkCar * carPitch * trainScale) * direction;
+    const across = train.position.x * direction - darkCar * carPitch * trainScale;
     const age = (across - blinkAt) * 12 / (2 * run + carPitch * 6 * trainScale);
     if (age > 0) lightCars(stutterAt(age));
     if (age > stutterTime) blinkAt = null;
   }
-  reflectTrain(trainWay);
+  reflectTrain(direction);
   if (volume && audio.state === "running")
     volume.gain.setTargetAtTime(
       resting
