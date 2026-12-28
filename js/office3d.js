@@ -2674,7 +2674,7 @@ const surfaces = { projects: crt, about: journalPage, stats: ventra };
 // Each action is driven by a single reversible playhead. Its first frame is
 // the same surface seen from the desk, with no material swap at arrival.
 const smooth = T.MathUtils.smoothstep;
-const actionDuration = { projects: 1120, about: 1120, stats: 1210 };
+const actionDuration = { projects: 1120, about: 1120, stats: 1280 };
 const projectRows = [...dialog.querySelectorAll("#projects li")];
 let lastCommand = "";
 function terminal(t) {
@@ -3193,21 +3193,43 @@ function projectBoard() {
   css[10] = 1;
   dialog.style.transform = "matrix3d(" + css.join(",") + ")";
 }
+// One move: the card lifts off the desk as the camera comes in, turns over in
+// the air toward the viewer, catches the light and settles.
+const boardFacing = new T.Vector3(), boardPlace = new T.Vector3();
+const boardRows = document.querySelector("#taps");
 function turnCard(t) {
-  const angle = Math.PI * smooth(t, 0.1, 0.82);
-  const airborne = smooth(t, 0, 0.35) * (1 - smooth(t, 0.57, 0.94));
-  const lift = 0.09 * airborne + 0.47 * Math.sin(angle);
   const { portraitCard } = flight.path.to;
-  const roll = portraitCard ? Math.PI / 2 : 0;
+  const turn = smooth(t, 0.06, 0.74);
+  // It rocks a little past flat, and is still before it touches down.
+  const rock = t > 0.74 ? 0.075 * Math.sin((t - 0.74) * 24) * (1 - smooth(t, 0.74, 0.97)) : 0;
+  const angle = Math.PI * turn + rock;
+  const air = smooth(t, 0, 0.3) * (1 - smooth(t, 0.6, 0.98));
+  const lift = 0.12 * air + 0.2 * Math.sin(Math.PI * turn);
+  // On a tall page it swings upright during the same turn.
+  const roll = (portraitCard ? Math.PI / 2 : 0) * smooth(t, 0.04, 0.7);
   cardHinge.position.y = lift * cardFaces.scale.x;
-  cardBack.rotation.z = -roll;
-  cardShadow.position.x = pass.position.x + 0.14 * lift;
-  cardShadow.scale.x = 1 + 0.45 * Math.abs(Math.cos(angle));
-  cardShadow.material.opacity = 0.87 - 0.72 * lift;
+  cardBack.rotation.z = portraitCard ? -Math.PI / 2 : 0;
   cardFaces.rotation.z = angle;
-  cardHinge.rotation.y = roll * smooth(t, 0, 0.235) - 0.04 * airborne;
-  dialog.style.visibility = angle > Math.PI / 2 ? "visible" : "hidden";
-  if (angle > Math.PI / 2) projectBoard();
+  cardHinge.rotation.y = roll - 0.1 * air;
+  // Tipped toward the viewer, so that the turn is seen in depth.
+  cardPivot.rotation.x = 0.2 * air * (1 - turn) - 0.12 * air * turn;
+  cardShadow.position.x = pass.position.x + 0.3 * lift;
+  cardShadow.rotation.z = roll;
+  cardShadow.scale.x = 1 + 0.45 * Math.abs(Math.cos(angle)) + 0.3 * lift;
+  cardShadow.material.opacity = 0.87 - 1.25 * lift;
+  // The front glints as it tilts into the window light.
+  card.color.setScalar(1 + 0.22 * Math.sin(Math.PI * Math.min(1, turn * 2)));
+  cardBack.updateWorldMatrix(true, false);
+  boardFacing.setFromMatrixColumn(cardBack.matrixWorld, 2);
+  boardPlace.setFromMatrixPosition(cardBack.matrixWorld).sub(cam.position);
+  const showing = boardFacing.dot(boardPlace) < 0;
+  dialog.style.visibility = showing ? "visible" : "hidden";
+  if (!showing) return;
+  projectBoard();
+  // Light crosses the board as it comes level, and the rides fill in below it.
+  dialog.style.setProperty("--glare", smooth(t, 0.42, 0.92));
+  [...boardRows.children].forEach((row, i) =>
+    row.style.setProperty("--in", smooth(t, 0.46 + i * 0.045, 0.72 + i * 0.045)));
 }
 const actions = { projects: terminal, about: turnPage, stats: turnCard };
 const home = cam.clone();
@@ -3236,7 +3258,7 @@ function destination(id) {
           height / pageFit,
           Math.min(width / home.aspect / 0.84, height / 0.7),
         );
-  const fov = id === "stats" ? 9 : id === "about" ? 23 : 46;
+  const fov = id === "stats" ? 20 : id === "about" ? 23 : 46;
   const position = plane
     .getWorldPosition(new T.Vector3())
     .addScaledVector(
@@ -3276,7 +3298,8 @@ function destination(id) {
   };
 }
 const travel = 990,
-  actionStart = travel * 0.6;
+  // The card is already on its way up as the camera leaves.
+  actionStart = (id) => travel * (id === "stats" ? 0.34 : 0.6);
 // How far the exterior has panned up out of sight, for views looking down.
 let panned = 0;
 function framePath(id, from = home, to = destination(id)) {
@@ -3302,6 +3325,8 @@ function framePath(id, from = home, to = destination(id)) {
 }
 // On a narrow page the whole turning sheet shows before the camera moves in.
 function standBack(id, to, f, progress) {
+  // Give the card room to turn over without leaving the frame.
+  if (id === "stats") return 1 + 0.42 * smooth(progress, 0, 0.36) * (1 - smooth(progress, 0.46, 0.98));
   if (id !== "about") return 1;
   const fit = Math.max(1, to.pageWidth / (innerWidth * 0.91));
   return fit ** (f * (1 - smooth(progress, 0.48, 1)));
@@ -3330,7 +3355,7 @@ function requestView(id) {
       time: 0,
       last: performance.now(),
       opening: true,
-      total: actionStart + actionDuration[id],
+      total: actionStart(id) + actionDuration[id],
     };
     document.body.classList.add("inspecting");
     dialog.style.visibility = "hidden";
@@ -3341,7 +3366,7 @@ function requestView(id) {
     else {
       flight.returnFrom = Math.min(travel, flight.time);
       if (flight.id !== "stats")
-        flight.time = flight.returnFrom + Math.max(0, flight.time - actionStart);
+        flight.time = flight.returnFrom + Math.max(0, flight.time - actionStart(flight.id));
     }
     flight.next = null;
     flight.opening = false;
@@ -3389,7 +3414,7 @@ function fly(now) {
   const progress = Math.max(
     0,
     (flight.time -
-      (opening || (id === "stats" && !flight.apart) ? actionStart : flight.returnFrom)) /
+      (opening || (id === "stats" && !flight.apart) ? actionStart(id) : flight.returnFrom)) /
       actionDuration[id],
   );
   distance *= standBack(id, to, f, progress);

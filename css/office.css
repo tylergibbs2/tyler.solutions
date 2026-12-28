@@ -625,19 +625,77 @@ dialog[data-view="stats"] {
   justify-content: space-between;
   float: none;
   font-size: clamp(12px, 3cqh, 18px);
-  padding: 0 2cqw;
+  padding: 0 3px 0 2cqw;
   color: #daebff;
-  height: max(37px, 9cqh);
+  height: max(40px, 9cqh);
 }
 [data-view="stats"] .bar:before {
   content: "CTA • Ride history";
 }
+/* A tile like the ones below it, in the color of the card's front. */
 [data-view="stats"] #close {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  align-self: stretch;
+  min-height: 0;
+  margin: 3px 0;
+  padding: 0 1em 0 0.8em;
+  background: linear-gradient(100deg, #ffffff1f, transparent), #1fb3c0;
+  color: #0b1a30;
   font:
-    600 1em "Helvetica Neue",
+    700 1.05em "Helvetica Neue",
     Arial,
     sans-serif;
-  min-height: 34px;
+  letter-spacing: -0.02em;
+}
+[data-view="stats"] #close:hover {
+  background-color: #35cbd6;
+  text-decoration: none;
+}
+[data-view="stats"] #close:active {
+  background-color: #1897a3;
+}
+[data-view="stats"] #close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+/* A signpost arrow, as heavy as the lettering. */
+[data-view="stats"] #close span {
+  width: 1em;
+  height: 0.86em;
+  overflow: hidden;
+  background: currentColor;
+  color: inherit;
+  text-indent: 2em;
+  clip-path: polygon(0 50%, 46% 0, 66% 0, 36% 37%, 100% 37%, 100% 63%, 36% 63%, 66% 100%, 46% 100%);
+}
+.ready dialog[data-view="stats"] {
+  overflow: hidden auto;
+}
+.ready #stats {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100% - max(40px, 9cqh));
+}
+/* The rides share whatever height there is. */
+.ready #taps {
+  flex: 1;
+  grid-auto-rows: 1fr;
+}
+/* Each fills in from the left as the card settles. js/office3d.js sets --in. */
+.ready #taps li {
+  clip-path: inset(0 calc(100% - 100% * var(--in, 1)) 0 0);
+}
+/* The light that crosses the card while it turns. */
+.ready dialog[data-view="stats"]:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, #fff0 38%, #ffffff4d 47%, #ffffff1f 53%, #fff0 62%) no-repeat;
+  background-size: 300% 100%;
+  background-position: calc(130% - 160% * var(--glare, 1)) 0;
 }
 #stats h2 {
   display: flex;
@@ -851,16 +909,21 @@ body:has(#boot:not([hidden])) main {
 }
 @container (max-height:440px) {
   #stats h2 {
+    padding-top: 0.4cqh;
+    line-height: 1.2;
     font-size: 4.7cqh;
   }
   #stats p {
     font-size: 3.2cqh;
   }
   [data-view="stats"] .bar {
-    height: 9cqh;
+    height: max(42px, 9cqh);
+  }
+  .ready #stats {
+    min-height: calc(100% - max(42px, 9cqh));
   }
   #taps li {
-    padding-block: 0.68cqh;
+    padding-block: 0.35cqh;
   }
   #taps strong {
     font-size: 5.5cqh;
