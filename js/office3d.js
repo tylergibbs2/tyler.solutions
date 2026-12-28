@@ -3850,15 +3850,16 @@ function frame(now) {
     steam[i].position.set(0.095 * Math.sin(8 * p + i), 0.62 + p * (0.25 + 0.37 * vapor), 0);
     steam[i].material.opacity = 0.19 * vapor * Math.sin(p * Math.PI);
   }
-  // A train every 20 seconds, taking 12 to cross, in alternating directions.
+  // Trains take turns to run each way, with a pause between them. In seconds.
+  const crossing = 15, every = 23;
   let timetable = elapsed + 2 + headStart;
-  if (trainSoon && timetable % 20 >= 12) {
-    headStart += 20 - (timetable % 20);
+  if (trainSoon && timetable % every >= crossing) {
+    headStart += every - (timetable % every);
     timetable = elapsed + 2 + headStart;
     trainSoon = false;
   }
-  const pass = Math.floor(timetable / 20),
-    progress = (timetable % 20) / 12;
+  const pass = Math.floor(timetable / every),
+    progress = (timetable % every) / crossing;
   const direction = pass % 2 ? -1 : 1;
   const run = Math.max(31, 14 * home.aspect + 4);
   if (pass !== lastPass) {
@@ -3874,7 +3875,7 @@ function frame(now) {
   train.visible = progress < 1;
   if (blinkAt !== null) {
     const across = train.position.x * direction - darkCar * carPitch * trainScale;
-    const age = (across - blinkAt) * 12 / (2 * run + carPitch * 6 * trainScale);
+    const age = (across - blinkAt) * crossing / (2 * run + carPitch * 6 * trainScale);
     if (age > 0) lightCars(stutterAt(age));
     if (age > stutterTime) blinkAt = null;
   }
