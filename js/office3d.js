@@ -1,5 +1,7 @@
 import { buildRiver } from "./river.js?v=12";
 import { buildClassics } from "./skyline.js?v=1";
+import { buildLights } from "./lights.js?v=1";
+import { buildNightlife, chance } from "./nightlife.js?v=1";
 import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
@@ -349,6 +351,7 @@ function target(button, object, w, h, exterior = false) {
   });
 }
 const facades = [];
+const officeLights = buildLights({ T });
 let windowGlow;
 function facade(cols, rows, base, lit = 0.26) {
   const windows = document.createElement("canvas");
@@ -450,6 +453,7 @@ function packFacades(root) {
     atlas[key].magFilter = T.NearestFilter;
     if (key !== "specularMap") atlas[key].colorSpace = T.SRGBColorSpace;
   }
+  officeLights.atlas(atlas, slots, width, y + shelf);
   for (const { material, x, y: top, w, h } of slots) {
     for (const wall of walls.get(material)) {
       wall.material = atlas;
@@ -582,6 +586,8 @@ function roofline(parent, k, x, y, z, w, depth, colors = stone) {
       block(w * (choose(k + 9, 3) - 1) * 0.16, 0, 0, w * 0.5, 0.36, depth * 0.6);
   }
 }
+// Where the tall plain ones stand, for the window washer.
+const washable = {};
 let plot = 0;
 for (let row = 0; row < 3; row++) {
   let x = -47;
@@ -603,6 +609,7 @@ for (let row = 0; row < 3; row++) {
       apart(700 + plot * 31, () => wall(city, x, foot, z, w, h - 1.3 - foot, 3, base, lit));
       box(city, 0x292538, x, h - 1.26, z, w + 0.06, 0.15, 3.1);
       roofline(city, plot, x, h - 1.19, z, w, 3);
+      if (plot === 13 || plot === 19) washable[plot] = [x, h - 1.19, z + 1.5, w];
       // Only a few of the tallest carry a warning light, off to one side.
       if (tall && h > 5) {
         box(city, 0x262436, x + w * 0.3, h - 0.6, z, 0.045, 1.2, 0.045);
@@ -796,16 +803,20 @@ function marquee(tiers, lower, beacon) {
   // Tiers run from the top down, each with its own window canvas.
   const rows = tiers.reduce((sum, { rows }) => sum + rows, 0);
   const shared = lower[0].wall;
+  // Set when an office light has changed since the windows were painted.
+  let stale = false;
   for (const tier of [...tiers, ...lower]) {
     tier.lit = tier.wall.emissiveMap.image;
     tier.base = document.createElement("canvas");
     tier.base.width = tier.lit.width;
     tier.base.height = tier.lit.height;
     tier.base.getContext("2d").drawImage(tier.lit, 0, 0);
+    officeLights.board(tier.base, tier.cols, -1, () => (stale = true));
   }
   const brightness = 1.275;
   let game = null, seed = 0, shown = "";
   function paint(playing) {
+    stale = false;
     // The tower shares one brightness, raised so the blocks show by day. Dim the
     // windows to cancel that out, so the building itself looks no different.
     const usual = playing ? Math.min(1, windowGlow / brightness) ** (1 / 2.2) : 1;
@@ -835,7 +846,7 @@ function marquee(tiers, lower, beacon) {
   }
   return (time) => {
     if (time < 0) {
-      if (game) paint(false);
+      if (game || stale) paint(false);
       game = null;
       gameLength = Infinity;
       shared.emissiveIntensity = windowGlow;
@@ -852,7 +863,7 @@ function marquee(tiers, lower, beacon) {
     if (game.over) gameLength = game.time;
     shared.emissiveIntensity = brightness;
     const frame = game.cells.join("") + windowGlow;
-    if (frame !== shown) {
+    if (frame !== shown || stale) {
       shown = frame;
       paint(true);
     }
@@ -917,6 +928,8 @@ function tower(key, x, levels) {
     // Sweep up from the street, leaving the geometry untouched.
     const floor = y;
     let previous = -1;
+    // One floor of the second tier works late.
+    if (willis) officeLights.board(base, cols, walls.length === 2 ? 4 : -1, () => (previous = null));
     if (willis) lights.push((time) => {
       const on = time >= 0 && time < messageTime;
       if (on) wall.emissiveIntensity = 1.4;
@@ -1315,6 +1328,31 @@ const wrap = texture(1024, 192, () => {}, true);
 wrap.emissiveMap = texture(1024, 192, () => {}).map;
 wrap.emissive.set(0xffffff);
 let queue = [], wrapped = -1, lastPass = null;
+// Now and then one car runs with its cabin lights out.
+let darkCar = -1, darkNext = false, blinkAt = null;
+cues.darkCar = () => (darkNext = true);
+function darkenCar(direction) {
+  const before = darkCar;
+  darkCar = -1;
+  if (darkNext || chance() < 1 / 7) {
+    // Not the wrapped car, and seldom the first.
+    const others = [1, 2, 3, 4, 5].filter((i) => i !== wrapped);
+    darkCar = wrapped !== 0 && chance() < 0.05
+      ? 0 : others[Math.floor(chance() * others.length)];
+  }
+  darkNext = false;
+  // Once in a while the lights catch for a moment, partway across.
+  blinkAt = darkCar >= 0 && chance() < 0.25 ? 0.35 + 0.3 * chance() : null;
+  lightCars();
+  if (darkCar >= 0 || before >= 0)
+    trainReflection.userData.paint(darkCar < 0 ? -1 : direction === 1 ? 5 - darkCar : darkCar);
+}
+function lightCars(blink = 0) {
+  trainSides.forEach(({ sides }, i) => {
+    for (const side of sides)
+      side.emissiveIntensity = wrap.emissiveIntensity * (i === darkCar ? blink : 1);
+  });
+}
 function dressTrain(pass, direction) {
   // Show every livery once, in a new order each round, before any repeats.
   if (!queue.length) {
@@ -1349,6 +1387,7 @@ function dressTrain(pass, direction) {
   trainSides.forEach(({ face, sides }, i) => {
     face.material = i === wrapped ? wrap : sides[direction === 1 ? 0 : 1];
   });
+  darkenCar(direction);
   lastPass = pass;
 }
 for (const m of [steel, roofMetal, cabBlue]) fixed(m);
@@ -1387,12 +1426,14 @@ let trainGlow = 0;
 const trainLength = (5 * carPitch + 5.6) * trainScale;
 const reflectionWidth = 20;
 const trainReflection = (() => {
-  const windows = texture(1024, 32, (c) => {
+  // One band to a car, from the left. The car with its lights out has none.
+  const paint = (c, missing) => {
     c.fillStyle = "#000";
     c.fillRect(0, 0, 1024, 32);
     const pitch = (carPitch * trainScale * 1024) / trainLength;
     // Moving water blurs each car's windows into a single warm band.
     for (let j = 0; j < 6; j++) {
+      if (j === missing) continue;
       const band = c.createLinearGradient(j * pitch, 0, (j + 1) * pitch, 0);
       band.addColorStop(0.03, "#000");
       band.addColorStop(0.22, "#ff9a42");
@@ -1407,7 +1448,8 @@ const trainReflection = (() => {
     fade.addColorStop(1, "#000");
     c.fillStyle = fade;
     c.fillRect(0, 0, 1024, 32);
-  });
+  };
+  const windows = texture(1024, 32, (c) => paint(c, -1));
   const ripples = document.createElement("canvas");
   ripples.width = 512;
   ripples.height = 128;
@@ -1432,6 +1474,10 @@ const trainReflection = (() => {
   const o = panel(group(city), windows, 0, -1.135, 6.2, reflectionWidth, 7);
   o.rotation.x = -Math.PI / 2;
   o.renderOrder = -1;
+  o.userData.paint = (missing) => {
+    paint(windows.map.image.getContext("2d"), missing);
+    windows.map.needsUpdate = true;
+  };
   return o;
 })();
 function reflectTrain(direction) {
@@ -1548,8 +1594,7 @@ function updateLighting() {
     0.8 * night +
     0.36 * (1 - day - night) +
     0.18 * clouds * (1 - night);
-  for (const { sides } of trainSides)
-    for (const side of sides) side.emissiveIntensity = wrap.emissiveIntensity;
+  lightCars();
 }
 
 // Keep the window in its own group so batching preserves its shadow casters.
@@ -2305,6 +2350,8 @@ room.traverse((o) => {
 merge(train, trainSides.map(({ face }) => face));
 packFacades(city);
 merge(city, [riverMesh, trainReflection]);
+const nightlife = buildNightlife({ T, city, lights: officeLights, cues });
+nightlife.washes(washable[13], washable[19]);
 // Keep these batches in creation order where opaque surfaces touch.
 packGrains([wood, metal, cream]);
 packGrains([graphite, edge, shell]);
@@ -3191,6 +3238,7 @@ function resize() {
   city.position.y = city.scale.y - 1;
   riverTarget.position.set(tall ? 1.6 : 2.95, -1, tall ? -3 : 4.7);
   frameBuildings(a);
+  nightlife.resize(landmarks[0][0]);
   // Pass a plane through the eye and the underside of the bridge deck. The
   // towers stop there, which leaves open water beneath the arch.
   const edge = new T.Vector3(0, 1.47, 1.76).multiplyScalar(city.scale.x).add(city.position);
@@ -3395,6 +3443,11 @@ function frame(now) {
     dressTrain(pass, direction);
   }
   train.visible = progress < 1;
+  if (blinkAt !== null && progress > blinkAt) {
+    const lit = progress < blinkAt + 0.012;
+    lightCars(lit ? 0.6 : 0);
+    if (!lit) blinkAt = null;
+  }
   reflectTrain(direction);
   if (volume && audio.state === "running")
     volume.gain.setTargetAtTime(
@@ -3408,6 +3461,7 @@ function frame(now) {
     );
   renderer.clear();
   if (exterior) {
+    nightlife.update(dt, paused, weather.exterior);
     drawExterior(paused);
     mask.visible = !flight;
     const clip = !flight && coveredRows + coveredSides > 0;
