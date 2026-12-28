@@ -425,8 +425,8 @@ export function buildChocolates({ T }) {
     parts.add(new T.BoxGeometry(0.06, 0.012, 0.018), kind ? 0x3a2018 : 0xd98a92, x, 0.212, z, [0, 0.7, 0]);
   }
   // The lid leans on the back of the box.
-  const lid = [-0.72, 0.42, -0.1];
-  parts.add(heart(0.84, 0.05), 0xcf3a4c, 0.36, 0.045, -0.26, lid);
+  const lid = [-0.72, -0.35, 0.1];
+  parts.add(heart(0.84, 0.05), 0xcf3a4c, -0.3, 0.045, -0.3, lid);
   const box = parts.mesh();
   box.castShadow = true;
   const o = new T.Group();
