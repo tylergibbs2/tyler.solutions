@@ -3484,7 +3484,7 @@ function frame(now) {
     );
   renderer.clear();
   if (exterior) {
-    nightlife.update(dt, paused, weather.exterior);
+    nightlife.update(dt, paused, weather.exterior, coveredSides);
     drawExterior(paused);
     mask.visible = !flight;
     const clip = !flight && coveredRows + coveredSides > 0;

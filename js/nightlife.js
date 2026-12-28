@@ -123,24 +123,53 @@ export function buildNightlife({ T, city, lights, cues }) {
   // the left and the Hancock to the north on the right. O'Hare is northwest,
   // so arrivals cross from left to right, going away. That shows the starboard
   // side, whose light is green.
-  const planes = crowd(new T.PlaneGeometry(),
-    new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }), 14);
-  // Body, tail and wing, barely lighter than the sky, then the lights: a warm
-  // one at the nose, green on the wing, and the strobe.
-  const hull = [0x6f6c9e, 0x625f90, 0x8582b3, 0x8b88ba];
-  [0, 7].forEach((from) => [...hull, 0xffe2b0, 0x52f08e, 0xffffff]
-    .forEach((color, i) => planes.setColorAt(from + i, new T.Color(color))));
+  // Seen from a little below: flat facets, drawn from back to front, with the
+  // strobe last so that it can be left off. One unit is a pixel, near enough.
+  const facets = [
+    [0x5b5887, [3, 1], [-3.5, 1], [-8.5, 5.6], [-6, 5.6]],
+    [0xa9a6d6, [-8.5, 1.4], [-14.5, 1.6], [-17.6, 8], [-14.6, 8]],
+    [0x9a97c8, [15.4, -0.2], [12.4, 1.7], [-15, 2], [-15.4, 1], [12, 0]],
+    [0x6b6897, [15.4, -0.2], [12, 0], [-15.4, 1], [-9, -1.5], [11.6, -1.7]],
+    ...[-7, -4, -1, 2, 5, 8].map((x) => [0xf0cf94, [x, 0.4], [x + 1.4, 0.4], [x + 1.4, 1.2], [x, 1.2]]),
+    [0x7d7aab, [-10.6, 0.4], [-14.4, 0.4], [-18.4, -2.6], [-16.4, -2.6]],
+    [0x4e4b78, [1.6, -2.6], [-2.4, -2.6], [-2.4, -4.4], [1.2, -4.4]],
+    [0x8b88bb, [4, -0.7], [-3.6, -0.7], [-12.6, -8.4], [-9.6, -8.4]],
+    [0xffe2b0, [14.2, -1.4], [16.6, -1.4], [16.6, 0.9], [14.2, 0.9]],
+    [0x52f08e, [-13.4, -9.6], [-10.8, -9.6], [-10.8, -7.2], [-13.4, -7.2]],
+    [0xffffff, [-4, 1], [0, 1], [0, 5], [-4, 5]],
+  ];
+  const strobe = 6;
+  const plane = new T.BufferGeometry();
+  {
+    const corners = [], tints = [], tint = new T.Color();
+    for (const [color, first, ...rest] of facets) {
+      tint.set(color);
+      for (let i = 1; i < rest.length; i++)
+        for (const [x, y] of [first, rest[i - 1], rest[i]]) {
+          corners.push(x, y, 0);
+          tints.push(tint.r, tint.g, tint.b);
+        }
+    }
+    plane.setAttribute("position", new T.Float32BufferAttribute(corners, 3));
+    plane.setAttribute("color", new T.Float32BufferAttribute(tints, 3));
+  }
+  const skin = new T.MeshBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide,
+  });
+  const planes = [0, 1].map(() => {
+    const o = new T.Mesh(plane.clone(), skin);
+    o.visible = false;
+    city.add(o);
+    return o;
+  });
   // Beyond the last buildings, so that they pass behind every roof.
   const far = -78, trail = 26;
   let flight = null, next = 35 + 60 * chance();
   function launch() {
     flight = { age: 0, pair: chance() < 0.28, high: chance() };
   }
-  cues.plane = () => {
-    launch();
-    flight.shown = true;
-  };
-  function fly(dt, still, { night, rain, clouds }) {
+  cues.plane = launch;
+  function fly(dt, still, { night, rain, clouds }, covered) {
     if (!still) {
       next -= dt;
       if (next < 0) {
@@ -151,47 +180,44 @@ export function buildNightlife({ T, city, lights, cues }) {
       }
       if (flight) flight.age += dt;
     }
-    planes.visible = !!flight && night > 0.3 && !rain;
-    if (!planes.visible) return;
+    if (!flight || night <= 0.3 || rain) {
+      for (const o of planes) o.visible = false;
+      return;
+    }
     const s = city.scale.x;
     const depth = 27 - far * s;
     // What one CSS pixel and half the window measure at that distance.
-    const px = 0.85 * depth / innerHeight / s * Math.max(1, innerHeight / 760), half = 0.425 * innerWidth / innerHeight * depth / s;
-    planes.material.opacity = Math.min(1, (night - 0.3) / 0.5) * (1 - 0.35 * clouds);
-    // A test flight starts well inside the window.
-    if (flight.shown) flight.age = 0.44 * half / (20 * px);
-    flight.shown = false;
+    const px = 0.85 * depth / innerHeight / s * Math.max(1, innerHeight / 760);
+    const half = 0.425 * innerWidth / innerHeight * depth / s;
+    skin.opacity = Math.min(1, (night - 0.3) / 0.5) * (1 - 0.35 * clouds);
+    // Come and go behind the walls beside the window, or past the edge of a
+    // screen too narrow to show them.
+    const edge = half - covered * 0.85 * depth / innerHeight / s + 20 * px;
     let flying = false;
     for (let n = 0; n < 2; n++) {
       const age = flight.age - n * trail;
-      const x = -half + age * 20 * px;
-      const on = age > 0 && x < half && (!n || flight.pair);
+      const x = -edge + age * 20 * px;
+      const on = age > 0 && x < edge && (!n || flight.pair);
       flying ||= on || (n && flight.pair && age <= 0);
       // A steady rate of descent, whatever the width of the window.
       const y = 21.8 + 3.2 * flight.high - (x + 60) * 0.05;
       const beat = (age + n * 0.6) % 1.4;
       const flash = !still && (beat < 0.06 || (beat > 0.17 && beat < 0.23));
-      const size = on ? px : 0;
-      let i = n * 7;
-      const part = (dx, dy, w, h, turn = 0) =>
-        place(planes, i++, x + dx * px, y + dy * px, far + i * 0.002, w * size, h * size, 1, turn);
-      part(0, 0, 15, 2.2, -0.05);
-      part(8, -0.3, 2.4, 1.4, -0.05);
-      part(-6.8, 2.4, 2.4, 4, 0.35);
-      part(-2, -1.4, 8, 1.5, 0.42);
-      part(8.6, -0.6, 2, 2);
-      part(-4.2, -2.6, 2.2, 2.2);
-      part(-1, 1.8, flash ? 4 : 0, flash ? 4 : 0);
+      const o = planes[n];
+      o.visible = on;
+      o.position.set(x, y, far);
+      o.rotation.z = -0.04;
+      o.scale.setScalar(0.86 * px);
+      o.geometry.setDrawRange(0, plane.attributes.position.count - (flash ? 0 : strobe));
     }
     if (!flying) flight = null;
-    planes.instanceMatrix.needsUpdate = true;
   }
 
   return {
     // Tall plain buildings with a flat roof, the first choice first.
     washes(...list) { walls = list; },
     resize,
-    update(dt, still, weather) {
+    update(dt, still, weather, covered) {
       if (!still) hour = (hour + dt / 3600) % 24;
       if (rush !== null && !still) rush = rush < 66 ? rush + dt : null;
       lights.update(rush === null ? hour : rushed(rush) % 24);
@@ -207,7 +233,7 @@ export function buildNightlife({ T, city, lights, cues }) {
         began >= 9 && began < 15.7 && (began < 11.7 || began >= 12.7);
       washer.visible = !!shift || working;
       if (washer.visible) wash(shift ? 8 * stay + 30 + shift.age : (hour - 9) * 3600, still);
-      fly(dt, still, weather);
+      fly(dt, still, weather, covered);
     },
   };
 }

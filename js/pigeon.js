@@ -487,7 +487,7 @@ export function buildPigeon({ T, renderer, world, room, cam, shadow, ledge, busy
     // Between the monitor and the lamp, clear of both at every width.
     place(tall, portrait) {
       spot.x = tall ? 1.48 : portrait ? 1.25 : 1.12;
-      spot.size = tall ? 0.031 : portrait ? 0.025 : 0.0215;
+      spot.size = tall ? 0.041 : portrait ? 0.033 : 0.029;
       spot.z = tall ? -1.88 : -1.85;
       bird.scale.setScalar(spot.size);
       if (state === "perch") bird.position.set(spot.x + offset, ledge(spot.x), spot.z);
