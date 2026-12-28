@@ -404,34 +404,85 @@ export function buildFlags({ T, texture }) {
 // Valentine's Day: a heart-shaped box of chocolates with its lid beside it.
 export function buildChocolates({ T }) {
   const parts = gather(T, painted(T));
-  const heart = (size, height) => {
-    const shape = new T.Shape();
-    for (const [i, [x, y]] of [
-      [0, -0.5], [0.42, -0.08], [0.5, 0.18], [0.38, 0.4], [0.18, 0.42], [0, 0.26],
-      [-0.18, 0.42], [-0.38, 0.4], [-0.5, 0.18], [-0.42, -0.08],
-    ].entries()) shape[i ? "lineTo" : "moveTo"](x * size, y * size);
-    shape.closePath();
-    return new T.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+  const outline = [
+    [0, -0.5], [0.42, -0.08], [0.5, 0.18], [0.38, 0.4], [0.18, 0.42], [0, 0.26],
+    [-0.18, 0.42], [-0.38, 0.4], [-0.5, 0.18], [-0.42, -0.08],
+  ];
+  // Lying flat, with its point toward the room, and open inside if hollow.
+  const heart = (size, height, hollow = 0) => {
+    const trace = (path, size) => {
+      outline.forEach(([x, y], i) => path[i ? "lineTo" : "moveTo"](x * size, y * size));
+      path.closePath();
+      return path;
+    };
+    const shape = trace(new T.Shape(), size);
+    if (hollow) shape.holes.push(trace(new T.Path(), hollow));
+    return new T.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false }).rotateX(-Math.PI / 2);
   };
-  const flat = -Math.PI / 2;
-  parts.add(heart(0.8, 0.13), 0xb8283c, 0, 0, 0, [flat, 0, 0.12]);
-  parts.add(heart(0.7, 0.006), 0xf3c9c6, 0, 0.13, 0, [flat, 0, 0.12]);
+  // A floor, and walls that stand a little higher than the chocolates.
+  const turn = [0, 0.12, 0];
+  parts.add(heart(0.8, 0.165, 0.71), 0xb8283c, 0, 0, 0, turn);
+  parts.add(heart(0.73, 0.085), 0xf3c9c6, 0, 0, 0, turn);
   for (const [x, z, color, kind] of [
     [-0.18, -0.15, 0x4a2a20, 0], [0.02, -0.06, 0x7a4a30, 1], [0.2, -0.13, 0xe9d3b4, 0],
     [-0.13, 0.05, 0x7a4a30, 1], [0.13, 0.07, 0x4a2a20, 0], [0.0, 0.2, 0xe9d3b4, 1],
   ]) {
-    if (kind) parts.add(new T.CylinderGeometry(0.045, 0.062, 0.075, 7), color, x, 0.17, z);
-    else parts.add(new T.BoxGeometry(0.105, 0.075, 0.105), color, x, 0.17, z, [0, x * 4, 0]);
-    parts.add(new T.BoxGeometry(0.06, 0.012, 0.018), kind ? 0x3a2018 : 0xd98a92, x, 0.212, z, [0, 0.7, 0]);
+    if (kind) parts.add(new T.CylinderGeometry(0.045, 0.062, 0.075, 7), color, x, 0.117, z);
+    else parts.add(new T.BoxGeometry(0.105, 0.075, 0.105), color, x, 0.117, z, [0, x * 4, 0]);
+    parts.add(new T.BoxGeometry(0.06, 0.012, 0.018), kind ? 0x3a2018 : 0xd98a92, x, 0.158, z, [0, 0.7, 0]);
   }
-  // The lid leans on the back of the box.
-  const lid = [-0.72, -0.35, 0.1];
-  parts.add(heart(0.84, 0.05), 0xcf3a4c, -0.3, 0.045, -0.3, lid);
+  // The lid rests with one side on the rim and its point down on the desk.
+  const slope = 0.26;
+  parts.add(heart(0.84, 0.05).rotateX(slope).rotateY(-2.1), 0xcf3a4c, -0.6, 0.42 * Math.sin(slope) + 0.002, -0.34);
   const box = parts.mesh();
   box.castShadow = true;
   const o = new T.Group();
   o.add(box);
   return { object: o, wide: 1.15, food: true };
+}
+
+// New Year's: a flute of champagne, still fizzing.
+export function buildFlute({ T }) {
+  const o = new T.Group();
+  const glass = gather(T, new T.MeshLambertMaterial({
+    vertexColors: true, flatShading: true, transparent: true, opacity: 0.26, depthWrite: false,
+  }));
+  const pale = 0xe6f1f7, sides = 9;
+  glass.add(new T.CylinderGeometry(0.05, 0.2, 0.03, sides), pale, 0, 0.015, 0);
+  glass.add(new T.CylinderGeometry(0.018, 0.026, 0.34, 6), pale, 0, 0.19, 0);
+  glass.add(new T.CylinderGeometry(0.115, 0.02, 0.13, sides, 1, true), pale, 0, 0.42, 0);
+  glass.add(new T.CylinderGeometry(0.13, 0.115, 0.5, sides, 1, true), pale, 0, 0.735, 0);
+  glass.add(new T.TorusGeometry(0.13, 0.008, 4, sides), 0xffffff, 0, 0.985, 0, [Math.PI / 2, 0, 0]);
+  const wine = gather(T, new T.MeshLambertMaterial({
+    vertexColors: true, flatShading: true, emissive: 0xb87a14, emissiveIntensity: 0.55,
+  }));
+  wine.add(new T.CylinderGeometry(0.1, 0.012, 0.115, sides), 0xe8a62c, 0, 0.425, 0);
+  wine.add(new T.CylinderGeometry(0.11, 0.1, 0.36, sides), 0xf5b93c, 0, 0.6625, 0);
+  wine.add(new T.CylinderGeometry(0.111, 0.111, 0.018, sides), 0xfff0c4, 0, 0.8515, 0);
+  const bowl = glass.mesh(), drink = wine.mesh();
+  drink.castShadow = true;
+  bowl.renderOrder = 1;
+  o.add(drink, bowl);
+  // Bubbles climb the near side of the glass in a few threads.
+  const bubbles = new T.InstancedMesh(new T.OctahedronGeometry(0.0085, 0),
+    new T.MeshBasicMaterial({ color: 0xfff8dc }), 14);
+  bubbles.frustumCulled = false;
+  o.add(bubbles);
+  const at = new T.Matrix4();
+  return {
+    object: o, wide: 0.55, food: true,
+    update(time) {
+      for (let i = 0; i < bubbles.count; i++) {
+        const thread = i % 4, t = (time * (0.2 + 0.03 * thread) + i * 0.137) % 1;
+        const y = 0.42 + 0.42 * t, a = -0.75 + thread * 0.5 + 0.05 * Math.sin(time * 3 + i);
+        const r = y < 0.4825 ? 0.012 + (y - 0.3675) * 0.77 : 0.1 + (y - 0.4825) * 0.028;
+        const size = (0.6 + 0.8 * t) * Math.min(1, t * 8);
+        at.makeScale(size, size, size).setPosition(Math.sin(a) * r, y, Math.cos(a) * r);
+        bubbles.setMatrixAt(i, at);
+      }
+      bubbles.instanceMatrix.needsUpdate = true;
+    },
+  };
 }
 
 // Thanksgiving: a slice of pumpkin pie with a little whipped cream.

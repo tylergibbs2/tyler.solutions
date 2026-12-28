@@ -6,8 +6,8 @@ import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
 import {
-  buildCake, buildChocolates, buildFireworks, buildFlags, buildHat, buildPie, buildPumpkin, buildTree,
-} from "./holidays.js?v=3";
+  buildCake, buildChocolates, buildFireworks, buildFlags, buildFlute, buildHat, buildPie, buildPumpkin, buildTree,
+} from "./holidays.js?v=5";
 import { buildPigeon } from "./pigeon.js?v=2";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
@@ -2457,7 +2457,7 @@ treatButton.onclick = () => {
   requestDraw();
 };
 const treats = {
-  july4: buildFlags, valentine: buildChocolates, thanksgiving: buildPie, birthday: buildCake,
+  newyear: buildFlute, july4: buildFlags, valentine: buildChocolates, thanksgiving: buildPie, birthday: buildCake,
 };
 const usualLamp = {
   name: "Desk lamp", glow: light.color.getHex(), bulb: light.position.toArray(), power: 1,
@@ -2497,7 +2497,7 @@ function decorate() {
     }
     object.visible = true;
   }
-  // Something to eat takes the place of the coffee.
+  // Something to eat or drink takes the place of the coffee.
   mug.visible = mugShadow.visible = !treat?.food;
   coffee.hidden = !mug.visible;
   treatButton.hidden = !treat?.press;
