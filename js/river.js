@@ -401,6 +401,10 @@ export function buildRiver({
     }
   }
   merge(banks);
+  // The city camera can pan vertically during inspections. Its horizontal
+  // limits are unchanged until the next resize.
+  const view = new T.Frustum();
+  const projection = new T.Matrix4();
   let streetGlow = 0;
   function light(glow, day, night, waterTint) {
     streetGlow = glow;
@@ -425,13 +429,13 @@ export function buildRiver({
     railTop,
     light,
     walk(time) {
-      cross(time, streetGlow);
+      cross(time, streetGlow, view);
       for (const car of traffic) {
         const dir = Math.sign(car.speed);
         car.body.position.x = dir * (T.MathUtils.euclideanModulo(
           car.start + time * Math.abs(car.speed), 100) - 50);
       }
-      for (const shore of shores) shore.walk(time, streetGlow);
+      for (const shore of shores) shore.walk(time, streetGlow, view);
     },
     // Paint the reflected windows into the same moving UVs as the current.
     // The 60 x 32 river starts at (-30, -9) in city coordinates.
@@ -449,6 +453,8 @@ export function buildRiver({
       }
     },
     cull(camera) {
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      view.setFromProjectionMatrix(projection);
       // The city camera only shifts vertically. At the farthest depth of
       // each mesh the horizontal field of view gives a conservative bound.
       const scale = city.scale.x;
@@ -497,6 +503,7 @@ function pedestrians(T, bank, side, crossing = false) {
   people.frustumCulled = false;
   people.instanceMatrix.setUsage(T.DynamicDrawUsage);
   bank.add(people);
+  const center = new T.Vector3();
   const pose = new T.Object3D();
   const tint = new T.Color();
   let count, x, z, size, brightness;
@@ -508,7 +515,7 @@ function pedestrians(T, bank, side, crossing = false) {
     people.setMatrixAt(count, pose.matrix);
     people.setColorAt(count++, tint.setHex(color).multiplyScalar(brightness));
   }
-  return (time, glow) => {
+  return (time, glow, view) => {
     count = 0;
     for (const walker of walkers) {
       x = walker.x;
@@ -518,6 +525,9 @@ function pedestrians(T, bank, side, crossing = false) {
       z = crossing
         ? T.MathUtils.euclideanModulo(walker.start * 4 + distance, 100) - 50
         : T.MathUtils.euclideanModulo(walker.start + 3.7 + distance, 29.7) - 6.7;
+      center.set(x, 0.04, z).applyMatrix4(people.matrixWorld);
+      if (view.planes[0].distanceToPoint(center) < -0.42 ||
+          view.planes[1].distanceToPoint(center) < -0.42) continue;
       const phase = distance * Math.PI / (0.24 * size) + walker.start;
       const step = Math.sin(phase);
       const swing = 0.47 * step;
@@ -531,7 +541,7 @@ function pedestrians(T, bank, side, crossing = false) {
       part(walker.face, 0, hip + 0.25, 0, 0.098, 0.11, 0.1);
       part(0x302439, 0, hip + 0.3, 0, 0.116, 0.055, 0.114);
       part(0x443445, 0, hip + 0.13, -Math.sign(walker.speed) * 0.068, 0.1, 0.14, 0.05);
-      for (const sign of [-1, 1]) {
+      for (let sign = -1; sign <= 1; sign += 2) {
         const stride = sign * swing;
         const lift = Math.max(0, -sign * Math.cos(phase)) * 0.04;
         part(0x293049, sign * 0.04, (hip + lift) / 2, -0.12 * Math.sin(stride),
@@ -540,6 +550,8 @@ function pedestrians(T, bank, side, crossing = false) {
           0.045, 0.17, 0.058, -stride);
       }
     }
+    people.count = count;
+    if (!count) return;
     people.instanceMatrix.needsUpdate = true;
     people.instanceColor.needsUpdate = true;
   };

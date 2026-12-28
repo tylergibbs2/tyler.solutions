@@ -104,6 +104,8 @@ function merge(root, keep = []) {
   })(root, new T.Matrix4());
   for (const { material, tint, parts, flags } of batches.values()) {
     const o = new T.Mesh(bake(parts, tint), material);
+    // The transform is baked into vertex positions. Only the parent moves.
+    o.matrixAutoUpdate = false;
     root.add(Object.assign(o, flags));
   }
   root.userData.merged = true;
@@ -546,10 +548,14 @@ function reflectSky({ skyX, day, night, clouds }) {
   water.map.needsUpdate = true;
 }
 // Ripple the reflections in texture space so the waterline stays fixed.
-const riverSurface = new T.PlaneGeometry(60, 32, 24, 96);
+// Only the center eight columns of the original 60-unit grid can be seen
+// between the banks. Keep the original spacing and reflection coordinates.
+const riverSurface = new T.PlaneGeometry(20, 32, 8, 96);
 const riverMesh = mesh(city, riverSurface, water, 0, -1.15, 7);
 riverMesh.rotation.x = -Math.PI / 2;
 const riverUV = riverSurface.attributes.uv;
+for (let i = 0; i < riverUV.count; i++)
+  riverUV.setX(i, (8 + i % 9) / 24);
 const stillUV = riverUV.clone();
 riverUV.setUsage(T.DynamicDrawUsage);
 function rippleWater(time) {
@@ -1971,6 +1977,7 @@ function pace(interval, now) {
   resizeCanvases();
   warmup = 4;
 }
+let coveredRows = 0;
 function resize() {
   intervals.length = 0;
   trial = null;
@@ -1997,11 +2004,11 @@ function resize() {
   );
   cityCam.updateMatrixWorld();
   city.scale.setScalar(cityScale());
-  river.cull(cityCam);
   city.position.y = city.scale.y - 1;
   riverTarget.position.set(tall ? 1.6 : 2.95, -1, tall ? -3 : 4.7);
   frameBuildings(a);
   skyline.updateMatrixWorld();
+  river.cull(cityCam);
 
   // Fit the desk uniformly, keeping the tabletop (local y = 1) in place.
   room.scale.setScalar(s * zoom);
@@ -2043,6 +2050,13 @@ function resize() {
   resizeCanvases();
   world.updateMatrixWorld();
   cam.updateMatrixWorld();
+  // The opaque desk covers the bottom of the window at the home pose.
+  // Leave a margin for rounding and skip this on unusually wide screens.
+  const back = new T.Vector3(11, 0.98, -1.85)
+    .applyMatrix4(room.matrixWorld).project(cam);
+  coveredRows = back.x >= 1
+    ? Math.max(0, Math.floor((back.y + 1) * innerHeight / 2) - 2)
+    : 0;
   for (const { button, object, w, h, exterior } of targets) {
     const p = object
       .getWorldPosition(new T.Vector3())
@@ -2097,8 +2111,8 @@ const ray = new T.Vector3();
 function deskFillsView() {
   if (!flight || flight.id === "projects") return false;
   const y = room.position.y + 0.98 * room.scale.y;
-  for (const x of [-1, 1]) {
-    for (const v of [-1, 1]) {
+  for (let x = -1; x <= 1; x += 2) {
+    for (let v = -1; v <= 1; v += 2) {
       ray.set(x, v, 0).applyMatrix4(cam.projectionMatrixInverse)
         .applyQuaternion(cam.quaternion);
       if (ray.y >= 0) return false;
@@ -2182,7 +2196,13 @@ function frame(now) {
   renderer.clear();
   if (exterior) {
     drawExterior(paused);
+    const clip = !flight && coveredRows > 0;
+    if (clip) {
+      renderer.setScissor(0, coveredRows, innerWidth, innerHeight - coveredRows);
+      renderer.setScissorTest(true);
+    }
     renderer.render(skyline, cityCam);
+    if (clip) renderer.setScissorTest(false);
     renderer.clearDepth();
   }
   renderer.render(world, cam);
@@ -2193,15 +2213,26 @@ function frame(now) {
   if (!resting) requestDraw();
 }
 
+const towerEntries = Object.entries(towers);
 function drawExterior(paused) {
-  for (const [key, parts] of Object.entries(towers)) {
+  for (const [key, parts] of towerEntries) {
     const age = active.has(key) ? (paused ? 4 : elapsed - active.get(key)) : -1;
-    parts.forEach((update) => update(age));
+    for (const update of parts) update(age);
     if (age >= 9) active.delete(key);
   }
   const age = active.has("river") ? elapsed - active.get("river") : -1;
   if (age >= 12) active.delete("river");
   taxi.visible = age >= 0 && age < 12;
+  if (taxi.visible) updateTaxi(age);
+
+  // On a clear day there is nothing to draw, so leave the canvas alone.
+  if (weather.falling || painted) {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    weather.draw(ctx, elapsed);
+    painted = weather.falling;
+  }
+}
+function updateTaxi(age) {
   // Start in the bridge shadow, then arc toward the gap beside the monitor.
   const taxiProgress = Math.max(0, age / 12);
   const z = -5 + 27 * taxiProgress;
@@ -2217,24 +2248,15 @@ function drawExterior(paused) {
   const reveal = smooth(z, -5, 0.5);
   for (const material of taxiMaterials.values()) material.opacity = reveal;
   taxi.rotation.z = 0.023 * Math.sin(elapsed * 3);
-  if (taxi.visible) {
-    for (let i = 0; i < wake.count; i++) {
-      const t = (elapsed + i * 0.29) % 1;
-      foam.makeScale(0.3 * (1 - t) * smooth(z, 0, 3), 0.01, 0.05);
-      foam.setPosition(
-        -1.5 - t * 2.25,
-        -0.035,
-        Math.sin(i * 37) * (0.25 + t * 0.6),
-      );
-      wake.setMatrixAt(i, foam);
-    }
-    wake.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < wake.count; i++) {
+    const t = (elapsed + i * 0.29) % 1;
+    foam.makeScale(0.3 * (1 - t) * smooth(z, 0, 3), 0.01, 0.05);
+    foam.setPosition(
+      -1.5 - t * 2.25,
+      -0.035,
+      Math.sin(i * 37) * (0.25 + t * 0.6),
+    );
+    wake.setMatrixAt(i, foam);
   }
-
-  // On a clear day there is nothing to draw, so leave the canvas alone.
-  if (weather.falling || painted) {
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    weather.draw(ctx, elapsed);
-    painted = weather.falling;
-  }
+  wake.instanceMatrix.needsUpdate = true;
 }
