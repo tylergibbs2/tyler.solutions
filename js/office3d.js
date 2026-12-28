@@ -1,10 +1,11 @@
+import { chicagoDog } from "./chicagoDog.js";
 import { buildRiver } from "./river.js?v=12";
 import { buildClassics } from "./skyline.js?v=1";
 import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
-import { liveries, paintGlow, paintLivery } from "./liveries.js?v=2";
+import { liveries, paintGlow, paintLivery } from "./liveries.js?v=3";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
@@ -1312,6 +1313,36 @@ const trainSides = [];
 const wrap = texture(1024, 192, () => {}, true);
 wrap.emissiveMap = texture(1024, 192, () => {}).map;
 wrap.emissive.set(0xffffff);
+// Allocate the six panels only when the whole-train wrap first appears.
+let dogPanels;
+function dressChicagoDog(direction) {
+  const count = trainSides.length;
+  const slice = chicagoDog(count, 1024 * carPitch / 5.56);
+  dogPanels ??= trainSides.map(() => {
+    const side = texture(1024, 192, () => {}, true);
+    side.emissiveMap = texture(1024, 192, () => {}).map;
+    side.emissive.set(0xffffff);
+    return side;
+  });
+  trainSides.forEach(({ face }, i) => {
+    const side = dogPanels[i];
+    const panel = c => slice(c, direction === 1 ? count - 1 - i : i);
+    for (const map of [side.map, side.emissiveMap]) {
+      const c = map.image.getContext("2d");
+      c.save();
+      if (direction < 0) {
+        c.translate(1024, 0);
+        c.scale(-1, 1);
+      }
+      if (map === side.map) paintLivery(c, "hotdog", 0, 5010 + i, panel);
+      else paintGlow(c, "hotdog", 0, panel);
+      c.restore();
+      map.needsUpdate = true;
+    }
+    side.emissiveIntensity = wrap.emissiveIntensity;
+    face.material = side;
+  });
+}
 let queue = [], wrapped = -1, lastPass = null;
 function dressTrain(pass, direction) {
   // Show every livery once, in a new order each round, before any repeats.
@@ -1326,6 +1357,11 @@ function dressTrain(pass, direction) {
     if (queue[queue.length - 1] === shown) queue.unshift(queue.pop());
   }
   wrap.name = queue.pop();
+  if (wrap.name === "hotdog") {
+    dressChicagoDog(direction);
+    lastPass = pass;
+    return;
+  }
   // Any car but the one that carried it last time.
   wrapped = (wrapped + 1 + Math.floor(Math.random() * (trainSides.length - 1))) % trainSides.length;
   const { season } = weather.exterior;
@@ -1546,6 +1582,7 @@ function updateLighting() {
     0.8 * night +
     0.36 * (1 - day - night) +
     0.18 * clouds * (1 - night);
+  if (dogPanels) for (const side of dogPanels) side.emissiveIntensity = wrap.emissiveIntensity;
   for (const { sides } of trainSides)
     for (const side of sides) side.emissiveIntensity = wrap.emissiveIntensity;
 }

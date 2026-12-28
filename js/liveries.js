@@ -1076,6 +1076,7 @@ function spellLight(c, night) {
 }
 
 const designs = {
+  hotdog: { covered: windowsAt.map(([x]) => x) },
   ice: { paint: icebergCar, covered: [121, 464, 575, 828, 928] },
   castle: { paint: knightsCar, covered: [19, 121, 353, 464, 575, 828, 928] },
   spiral: { paint: spellbookCar, glow: c => spellLight(c, true), covered: [19, 121, 353, 464, 575, 828, 928] },
@@ -1093,10 +1094,10 @@ const designs = {
 export const liveries = Object.keys(designs);
 // Paint one car side. The wrap runs over some of the windows, as the real
 // perforated vinyl does, and the metal shows through everywhere.
-export function paintLivery(c, name, season, number) {
+export function paintLivery(c, name, season, number, panel) {
   const { paint, covered } = designs[name];
   c.save(); c.beginPath(); c.rect(0, 0, 1024, 192); c.clip();
-  paint(c, season);
+  (panel ?? paint)(c, season);
   for (const [x, w] of windowsAt) {
     if (covered.includes(x)) {
       round(c, "#101a2c1c", x, 23, w, 76, 9);
@@ -1128,11 +1129,11 @@ export function paintLivery(c, name, season, number) {
 }
 // What shows after dark: the cabin lights, dimmed where the wrap covers a
 // window, over a faint wash of the artwork caught by the lamps on the bridge.
-export function paintGlow(c, name, season) {
+export function paintGlow(c, name, season, panel) {
   const { paint, covered } = designs[name];
   c.fillStyle = "#000"; c.fillRect(0, 0, 1024, 192);
   c.save(); c.beginPath(); c.rect(0, 0, 1024, 192); c.clip();
-  paint(c, season);
+  (panel ?? paint)(c, season);
   c.restore();
   c.fillStyle = "#000000b4"; c.fillRect(0, 0, 1024, 192);
   for (const [x, w] of windowsAt) {
