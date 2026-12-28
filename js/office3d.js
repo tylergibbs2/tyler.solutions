@@ -1,4 +1,4 @@
-import { buildRiver } from "./river.js?v=7";
+import { buildRiver } from "./river.js?v=8";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
@@ -890,7 +890,7 @@ function updateLighting() {
   sun.intensity = directLight.intensity * (1 + day * 0.23);
   sun.shadow.intensity = 0.75 - clouds * 0.46;
   sun.shadow.needsUpdate = true;
-  dirty = true;
+  requestDraw();
   for (const { sides } of trainSides)
     for (const side of sides)
       side.emissiveIntensity =
@@ -1248,7 +1248,7 @@ new FontFace("Notebook", "url(fonts/caveat.ttf)").load().then((font) => {
   c.font = "89px Notebook";
   c.fillText("→", 557, 595);
   paper.map.needsUpdate = true;
-  dirty = true;
+  requestDraw();
 });
 const journalPen = group(journal, 0.605, 0.144, 0.015);
 journalPen.rotation.y = 0.126;
@@ -1408,7 +1408,7 @@ for (const button of document.querySelectorAll(".secret"))
     // A reduced-motion call shows the boat in the channel. Resume from there.
     const still = key === "river" && document.body.classList.contains("paused");
     active.set(key, still ? elapsed - 4.8 : elapsed);
-    dirty = true;
+    requestDraw();
   };
 function prop(g, id, w, h, y) {
   const b = document.createElement("button");
@@ -1603,7 +1603,7 @@ function printPages() {
 function refreshInk() {
   if (flight?.id === "about" && flight.progress > 0) {
     printPages();
-    dirty = true;
+    requestDraw();
   }
 }
 document.fonts.ready.then(refreshInk);
@@ -1849,7 +1849,7 @@ function requestView(id) {
   } else return;
   dialog.classList.add("moving");
   dialog.inert = true;
-  dirty = true;
+  requestDraw();
 }
 document.addEventListener("inspect", (event) => requestView(event.detail));
 function fly(now) {
@@ -1939,34 +1939,42 @@ function resizeCanvases() {
   outside.height = innerHeight * density;
   ctx.setTransform(density, 0, 0, density, 0, 0);
 }
+// Target a 60 Hz frame. A trimmed mean catches regularly missed frames
+// without treating a single shader compile or GC pause as sustained load.
 const intervals = [];
-let warm = false,
-  settled = false,
-  trial = null;
-function pace(interval) {
-  // Ignore gaps from a hidden tab, and leave the camera moves alone.
-  if (settled || flight || interval <= 0 || interval > 250) return;
-  if (intervals.push(interval) < 90) return;
-  const typical = intervals.sort((a, b) => a - b)[45];
-  intervals.length = 0;
-  // The first frames include shader compilation and texture uploads.
-  if (!warm) {
-    warm = true;
+let warmup = 12, trial = null, retryAt = 0;
+function pace(interval, now) {
+  if (flight || interval <= 0 || interval > 250 || now < retryAt) return;
+  if (warmup > 0) {
+    warmup--;
     return;
   }
-  if (trial && typical > trial.typical * 0.9) {
-    // Something else sets the pace, such as a low power mode. Stay sharp.
+  if (intervals.push(interval) < 30) return;
+  intervals.sort((a, b) => a - b);
+  let total = 0;
+  for (let i = 1; i < 29; i++) total += intervals[i];
+  const typical = total / 28;
+  intervals.length = 0;
+  if (trial && typical > trial.typical * 0.9 && typical > 18) {
+    // Frame caps and CPU stalls won't improve with a smaller canvas.
+    // Restore sharpness and allow a new trial if the load changes later.
     quality = trial.quality;
+    retryAt = now + 30000;
     trial = null;
-    settled = true;
-    resizeCanvases();
-  } else if (typical > 22 && density > 1.25) {
+  } else if (typical > 18 && density > 1.25) {
     trial = { typical, quality };
     quality = density > 1.5 ? 1.5 : 1.25;
-    resizeCanvases();
-  } else trial = null;
+  } else {
+    trial = null;
+    return;
+  }
+  resizeCanvases();
+  warmup = 4;
 }
 function resize() {
+  intervals.length = 0;
+  trial = null;
+  retryAt = 0;
   cam.position.copy(home.position);
   cam.quaternion.copy(home.quaternion);
   const a = innerWidth / innerHeight,
@@ -1989,6 +1997,7 @@ function resize() {
   );
   cityCam.updateMatrixWorld();
   city.scale.setScalar(cityScale());
+  river.cull(cityCam);
   city.position.y = city.scale.y - 1;
   riverTarget.position.set(tall ? 1.6 : 2.95, -1, tall ? -3 : 4.7);
   frameBuildings(a);
@@ -2056,28 +2065,66 @@ function resize() {
     flight.path = framePath(flight.id);
     flight.progress = null;
   }
-  dirty = true;
+  requestDraw();
 }
+// Coalesce redraws, including font loads and notebook scrolling while idle.
+let pendingFrame = null;
+function requestDraw() {
+  if (!document.hidden && pendingFrame === null)
+    pendingFrame = requestAnimationFrame(frame);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = null;
+    intervals.length = 0;
+  } else {
+    if (flight) flight.last = performance.now();
+    requestDraw();
+  }
+});
+document.addEventListener("motionchange", requestDraw);
+document.addEventListener("deskchange", requestDraw);
 updateLighting();
 document.addEventListener("scenechange", updateLighting);
 resize();
 addEventListener("resize", resize);
 motion.hidden = false;
 let painted = false;
-function frame(now) {
-  requestAnimationFrame(frame);
-  const paused = document.body.classList.contains("paused");
-  if (paused && !dirty) return;
-  fly(now);
-  if (!paused && previous) pace(now - previous);
-  const dt = previous ? Math.min((now - previous) / 1000, 0.08) : 0;
-  previous = now;
-  dirty = false;
-  if (!paused) {
-    elapsed += dt;
-    rippleWater(elapsed);
+// Skip the exterior only when all four camera rays meet the solid desk
+// backing. This also handles portrait rotations and halfway reversals.
+const ray = new T.Vector3();
+function deskFillsView() {
+  if (!flight || flight.id === "projects") return false;
+  const y = room.position.y + 0.98 * room.scale.y;
+  for (const x of [-1, 1]) {
+    for (const v of [-1, 1]) {
+      ray.set(x, v, 0).applyMatrix4(cam.projectionMatrixInverse)
+        .applyQuaternion(cam.quaternion);
+      if (ray.y >= 0) return false;
+      ray.multiplyScalar((y - cam.position.y) / ray.y).add(cam.position);
+      if (Math.abs(ray.x) > 11 * room.scale.x ||
+          ray.z < -1.85 * room.scale.z || ray.z > 8.85 * room.scale.z)
+        return false;
+    }
   }
-  river.walk(elapsed);
+  return true;
+}
+function frame(now) {
+  pendingFrame = null;
+  if (document.hidden) return;
+  const paused = document.body.classList.contains("paused");
+  fly(now);
+  const resting = paused || (flight && !dialog.inert && flight.progress === 1);
+  const exterior = !deskFillsView();
+  if (!resting && previous) pace(now - previous, now);
+  const dt = previous ? Math.min((now - previous) / 1000, 0.08) : 0;
+  previous = resting ? 0 : now;
+  if (!paused) elapsed += dt;
+  if (exterior) {
+    if (!paused) rippleWater(elapsed);
+    river.walk(elapsed);
+  }
   const night = weather.lighting(dt, paused || !elapsed);
   monitorGlow.intensity = (0.18 + night * 0.46) * (pc.scale.x * room.scale.x) ** 2;
   monitorGlow.distance = 2.7 * room.scale.x * pc.scale.x;
@@ -2124,7 +2171,7 @@ function frame(now) {
   train.visible = progress < 1;
   if (volume && audio.state === "running")
     volume.gain.setTargetAtTime(
-      paused
+      resting
         ? 0
         : 0.048 *
             Math.max(0, Math.min(1, progress * 5, (1 - progress) * 5)) *
@@ -2132,6 +2179,21 @@ function frame(now) {
       audio.currentTime,
       0.09,
     );
+  renderer.clear();
+  if (exterior) {
+    drawExterior(paused);
+    renderer.render(skyline, cityCam);
+    renderer.clearDepth();
+  }
+  renderer.render(world, cam);
+  if (!document.body.classList.contains("ready")) {
+    document.body.classList.add("ready");
+    document.querySelector("#boot")?.remove();
+  }
+  if (!resting) requestDraw();
+}
+
+function drawExterior(paused) {
   for (const [key, parts] of Object.entries(towers)) {
     const age = active.has(key) ? (paused ? 4 : elapsed - active.get(key)) : -1;
     parts.forEach((update) => update(age));
@@ -2175,13 +2237,4 @@ function frame(now) {
     weather.draw(ctx, elapsed);
     painted = weather.falling;
   }
-  renderer.clear();
-  renderer.render(skyline, cityCam);
-  renderer.clearDepth();
-  renderer.render(world, cam);
-  if (!document.body.classList.contains("ready")) {
-    document.body.classList.add("ready");
-    document.querySelector("#boot")?.remove();
-  }
 }
-requestAnimationFrame(frame);

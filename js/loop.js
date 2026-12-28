@@ -7,8 +7,7 @@ let audio,
   volume,
   filter,
   elapsed = 0,
-  previous = 0,
-  dirty = true;
+  previous = 0;
 function enableAudio() {
   const Context = window.AudioContext || window.webkitAudioContext;
   audio = new Context();
@@ -100,7 +99,6 @@ function clickSound() {
 }
 document.addEventListener("click", (event) => {
   if (event.target.closest("button:not(.coffee)")) clickSound();
-  dirty = true;
 });
 document.addEventListener("visibilitychange", () => {
   if (soundRequested && audio) {
@@ -111,7 +109,7 @@ document.addEventListener("visibilitychange", () => {
 });
 lamp.onclick = () => {
   lamp.ariaPressed = String(lamp.ariaPressed !== "true");
-  dirty = true;
+  document.dispatchEvent(new Event("deskchange"));
 };
 const coffee = document.querySelector(".coffee");
 const message = document.querySelector("#break");
@@ -132,7 +130,7 @@ function ceramicTap() {
   }
 }
 function slideNote(open) {
-  dirty = true;
+  document.dispatchEvent(new Event("deskchange"));
   message.classList.toggle("revealed", open);
   ceramicTap();
 }
@@ -144,5 +142,3 @@ coffee.onclick = () => {
   slideNote(true);
   setTimeout(() => slideNote(false), 5200);
 };
-document.addEventListener("scenechange", () => (dirty = true));
-document.addEventListener("motionchange", () => (dirty = true));

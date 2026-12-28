@@ -365,7 +365,41 @@ export function buildRiver({
   // The bridge catches warm light from the fixtures even after sunset.
   for (const m of [red, rust, sunlit, cap, stone, roof]) m.emissive.copy(m.color);
   const reflections = ripples.map((m) => m.color.clone());
-  for (const { bank } of shores) merge(bank);
+  // Keep one draw per material. Pack dense opaque meshes from the river
+  // outward once, so narrower views can submit a shorter index range.
+  const ranges = [];
+  for (const { bank, side } of shores) {
+    merge(bank);
+    for (const part of bank.children) {
+      if (!part.isMesh || part.isInstancedMesh || part.material.transparent) continue;
+      const geometry = part.geometry;
+      const index = geometry.index.array;
+      if (index.length < 600) continue;
+      const position = geometry.attributes.position;
+      geometry.computeBoundingBox();
+      const bins = [];
+      for (let i = 0; i < index.length; i += 3) {
+        // Use the innermost vertex so long beams crossing a bin stay whole.
+        const x = Math.min(
+          side * position.getX(index[i]),
+          side * position.getX(index[i + 1]),
+          side * position.getX(index[i + 2]),
+        );
+        const bin = Math.max(0, Math.floor(x));
+        (bins[bin] ??= []).push(index[i], index[i + 1], index[i + 2]);
+      }
+      let count = 0;
+      const ends = [];
+      for (const bin of bins) {
+        if (bin) {
+          index.set(bin, count);
+          count += bin.length;
+        }
+        ends.push(count);
+      }
+      ranges.push({ bank, side, geometry, ends });
+    }
+  }
   merge(banks);
   let streetGlow = 0;
   function light(glow, day, night, waterTint) {
@@ -412,6 +446,18 @@ export function buildRiver({
           ctx.fillRect((x + 30) * ctx.canvas.width / 60,
             (11.2 + t * 9) * ctx.canvas.height / 32, 1 + rand() * 7, 1.8);
         }
+      }
+    },
+    cull(camera) {
+      // The city camera only shifts vertically. At the farthest depth of
+      // each mesh the horizontal field of view gives a conservative bound.
+      const scale = city.scale.x;
+      for (const { bank, side, geometry, ends } of ranges) {
+        const depth = camera.position.z / scale - geometry.boundingBox.min.z;
+        const edge = depth / camera.projectionMatrix.elements[0]
+          - side * (banks.position.x + bank.position.x);
+        const bin = Math.max(0, Math.floor(edge));
+        geometry.setDrawRange(0, ends[bin] ?? geometry.index.count);
       }
     },
     frame(aspect) {

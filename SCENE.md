@@ -13,7 +13,11 @@ and navigation remain available if the renderer cannot start.
 
 `merge()` in `js/office3d.js` bakes everything under a group into one mesh per material once the scene is built. Anything that moves, hides or changes color on its own needs its own group or material, or a place in the `keep` list. Wrap a material in `fixed()` only if its color never changes. The skyline shares one window atlas. The two landmark towers keep their own textures because their windows animate.
 
-Canvases render at up to twice the CSS resolution. `pace()` lowers that when frames run slow, and restores it if the lower resolution does not help.
+Each riverbank packs opaque triangles from the river outward. On resize, river.cull() shortens the index ranges using the horizontal field of view. This relies on the city camera staying centered horizontally and looking down negative Z.
+
+Canvases render at up to twice the CSS resolution. `pace()` lowers that when frames run slow, and restores it if the lower resolution does not help. It skips 12 warmup intervals, then checks 30 at a time against an 18 ms threshold.
+
+The render loop sleeps in hidden tabs, when paused, and after a reading view settles. Call requestDraw() when changing visible scene state, or dispatch deskchange from a classic script. The notebook and card skip the exterior when all four camera corners point at the desktop.
 
 ## Checks
 
