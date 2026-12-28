@@ -1,5 +1,7 @@
-import { buildRiver } from "./river.js?v=12";
-import { buildClassics } from "./skyline.js?v=1";
+import { buildRiver } from "./river.js?v=13";
+import { windowGlass } from "./glass.js?v=1";
+import { buildVisitors } from "./visitors.js?v=1";
+import { buildClassics, buildWasher } from "./skyline.js?v=2";
 import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
@@ -156,6 +158,13 @@ function riverPalette(sources, options) {
       shader.vertexShader.replace("#include <begin_vertex>",
         "#include <begin_vertex>\npaintId = int(slot);" +
         "tone = fract(slot) > 0.0 ? fract(slot) * 2.0 - 1.0 : 0.0;");
+    if (options?.flatShading) {
+      shader.uniforms.gust = { get value() { return weather.gust; } };
+      shader.vertexShader = "uniform float gust;\n" + shader.vertexShader.replace(
+        "#include <project_vertex>",
+        "if (paintId < 4 || paintId == 8 || paintId == 10) " +
+        "transformed.x += gust * 0.065 * pow(max(position.y - 0.4, 0.0), 1.6);\n#include <project_vertex>");
+    }
     shader.fragmentShader =
       "flat in int paintId; flat in float tone; uniform vec3 paint[" + sources.length + "];" +
       "uniform vec3 glow[" + sources.length + "];\n" +
@@ -347,8 +356,11 @@ function target(button, object, w, h, exterior = false) {
   });
 }
 const facades = [];
+const cityReview = new URLSearchParams(location.search).has("review");
+const closingTimes = new WeakMap();
 let windowGlow;
-function facade(cols, rows, base, lit = 0.26) {
+function facade(cols, rows, base, lit = 0.26, lateFloor = false) {
+  const offices = [];
   const windows = document.createElement("canvas");
   windows.width = cols * 8;
   windows.height = rows * 10;
@@ -369,7 +381,14 @@ function facade(cols, rows, base, lit = 0.26) {
             : random() > 0.5
               ? "#ffffff18"
               : "#769ad034";
-        if (r < lit) {
+        const late = lateFloor && y === 2;
+        if (r < lit || late) {
+          if (late) c.fillStyle = x % 4 ? "#ffd291" : "#ffbb75";
+          // Leave a scattering of night lights. Reuse the original roll so
+          // closing times stay put across reloads without moving any buildings.
+          if (late || (rows > 8 && r < lit * 0.83))
+            offices.push({ x: x * 8, y: y * 10, color: c.fillStyle,
+              off: late ? 26 : 18 + 7.5 * ((r * 217) % 1) });
           // A thin warm reveal around the glass, baked once per facade.
           lights.fillStyle = "#61351e";
           lights.fillRect(x * 8, y * 10 + 1, 7, 7);
@@ -394,6 +413,7 @@ function facade(cols, rows, base, lit = 0.26) {
   surface.emissiveMap.colorSpace = T.SRGBColorSpace;
   surface.emissiveMap.magFilter = T.NearestFilter;
   surface.emissive.set(0xffdfbb);
+  closingTimes.set(surface, offices);
   facades.push(surface);
   return surface;
 }
@@ -448,7 +468,13 @@ function packFacades(root) {
     atlas[key].magFilter = T.NearestFilter;
     if (key !== "specularMap") atlas[key].colorSpace = T.SRGBColorSpace;
   }
+  const schedule = [];
   for (const { material, x, y: top, w, h } of slots) {
+    for (const office of closingTimes.get(material)) {
+      office.x += x;
+      office.y += top;
+      schedule.push(office);
+    }
     for (const wall of walls.get(material)) {
       wall.material = atlas;
       wall.geometry = wall.geometry.clone();
@@ -463,6 +489,27 @@ function packFacades(root) {
     facades.splice(facades.indexOf(material), 1);
   }
   facades.push(atlas);
+  // Only touch the shared light map when someone arrives or leaves.
+  const lights = atlas.emissiveMap.image.getContext("2d");
+  let previous = 12;
+  return (hour) => {
+    const now = hour < 6 ? hour + 24 : hour;
+    if (now === previous) return;
+    let changed = false;
+    for (const { x, y, color, off } of schedule) {
+      if ((now < off) === (previous < off)) continue;
+      changed = true;
+      if (now >= off) lights.clearRect(x, y + 1, 7, 7);
+      else {
+        lights.fillStyle = "#61351e";
+        lights.fillRect(x, y + 1, 7, 7);
+        lights.fillStyle = color;
+        lights.fillRect(x + 1, y + 2, 5, 5);
+      }
+    }
+    previous = now;
+    if (changed) atlas.emissiveMap.needsUpdate = true;
+  };
 }
 const landmarks = [];
 const underDeck = new T.Plane(),
@@ -491,10 +538,10 @@ function glaze(o, w, h, d, cols, rows) {
     uv.setXY(i, (from + uv.getX(i) * (flank ? side : front)) / cols, uv.getY(i) * floors);
   }
 }
-function wall(parent, x, y, z, w, h, d, base, lit) {
+function wall(parent, x, y, z, w, h, d, base, lit, lateFloor) {
   const cols = Math.max(1, Math.round(w * 4)) + Math.max(1, Math.round(d * 4)),
     rows = Math.max(1, Math.round(h * 3));
-  const o = mesh(parent, new T.BoxGeometry(), facade(cols, rows, base, lit), x, y + h / 2, z);
+  const o = mesh(parent, new T.BoxGeometry(), facade(cols, rows, base, lit, lateFloor), x, y + h / 2, z);
   o.scale.set(w, h, d);
   glaze(o, w, h, d, cols, rows);
 }
@@ -580,7 +627,7 @@ function roofline(parent, k, x, y, z, w, depth, colors = stone) {
       block(w * (choose(k + 9, 3) - 1) * 0.16, 0, 0, w * 0.5, 0.36, depth * 0.6);
   }
 }
-let plot = 0;
+let plot = 0, washer;
 for (let row = 0; row < 3; row++) {
   let x = -47;
   while (x < 47) {
@@ -598,7 +645,10 @@ for (let row = 0; row < 3; row++) {
     if (row < 2 || classics.clear(x, w)) {
       // The nearest row stands on the quay, clear of the river beneath it.
       const foot = row === 2 ? 0.2 : -6.7;
-      apart(700 + plot * 31, () => wall(city, x, foot, z, w, h - 1.3 - foot, 3, base, lit));
+      // The broad block between the landmarks, just right of the river.
+      const late = row === 1 && Math.abs(x - 3) < w / 2;
+      if (late) washer = buildWasher({ city, group, box, merge }, x - 0.7, h - 1.19, z + 1.5);
+      apart(700 + plot * 31, () => wall(city, x, foot, z, w, h - 1.3 - foot, 3, base, lit, late));
       box(city, 0x292538, x, h - 1.26, z, w + 0.06, 0.15, 3.1);
       roofline(city, plot, x, h - 1.19, z, w, 3);
       // Only a few of the tallest carry a warning light, off to one side.
@@ -1313,6 +1363,13 @@ const wrap = texture(1024, 192, () => {}, true);
 wrap.emissiveMap = texture(1024, 192, () => {}).map;
 wrap.emissive.set(0xffffff);
 let queue = [], wrapped = -1, lastPass = null;
+let darkCar = -1;
+function lightTrain() {
+  trainSides.forEach(({ sides }, i) => {
+    for (const side of sides)
+      side.emissiveIntensity = i === darkCar ? 0 : wrap.emissiveIntensity;
+  });
+}
 function dressTrain(pass, direction) {
   // Show every livery once, in a new order each round, before any repeats.
   if (!queue.length) {
@@ -1328,6 +1385,17 @@ function dressTrain(pass, direction) {
   wrap.name = queue.pop();
   // Any car but the one that carried it last time.
   wrapped = (wrapped + 1 + Math.floor(Math.random() * (trainSides.length - 1))) % trainSides.length;
+  // Leave the illuminated wraps intact. A failed cabin also loses its
+  // reflection, which runs tail first on rightbound trips.
+  darkCar = -1;
+  if (cityReview || Math.random() < 0.14) {
+    const car = cityReview ? 2 : 1 + Math.floor(Math.random() * 4);
+    darkCar = car === wrapped ? 5 - car : car;
+  }
+  lightTrain();
+  const bands = trainReflection.material.map;
+  paintBands(bands.image.getContext("2d"), direction === 1 ? 5 - darkCar : darkCar);
+  bands.needsUpdate = true;
   const { season } = weather.exterior;
   for (const [map, paint] of [
     [wrap.map, (c) => paintLivery(c, wrap.name, season, 5010 + wrapped)],
@@ -1384,13 +1452,13 @@ for (let j = 0; j < 6; j++) {
 let trainGlow = 0;
 const trainLength = (5 * carPitch + 5.6) * trainScale;
 const reflectionWidth = 20;
-const trainReflection = (() => {
-  const windows = texture(1024, 32, (c) => {
+function paintBands(c, unlit) {
     c.fillStyle = "#000";
     c.fillRect(0, 0, 1024, 32);
     const pitch = (carPitch * trainScale * 1024) / trainLength;
     // Moving water blurs each car's windows into a single warm band.
     for (let j = 0; j < 6; j++) {
+      if (j === unlit) continue;
       const band = c.createLinearGradient(j * pitch, 0, (j + 1) * pitch, 0);
       band.addColorStop(0.03, "#000");
       band.addColorStop(0.22, "#ff9a42");
@@ -1405,7 +1473,9 @@ const trainReflection = (() => {
     fade.addColorStop(1, "#000");
     c.fillStyle = fade;
     c.fillRect(0, 0, 1024, 32);
-  });
+}
+const trainReflection = (() => {
+  const windows = texture(1024, 32, () => {});
   const ripples = document.createElement("canvas");
   ripples.width = 512;
   ripples.height = 128;
@@ -1518,6 +1588,9 @@ function updateLighting() {
     (1.95 + 0.2 * day) * (1 - 0.82 * clouds) * (1 - night) + 0.2 * night;
   const glow = night + 0.66 * dusk + 0.18 * clouds * day;
   windowGlow = 0.055 + 1.22 * glow;
+  lightOffices(hour);
+  const weekday = new Date().getDay();
+  washer.visible = !clouds && day > 0.7 && (cityReview || (weekday > 0 && weekday < 6));
   for (const wall of facades) wall.emissiveIntensity = windowGlow;
   skyline.fog.color.set(hour < 12 ? 0xe0a39d : 0xd08a82)
     .lerp(haze, day).lerp(new T.Color(0x282c51), night);
@@ -1546,8 +1619,7 @@ function updateLighting() {
     0.8 * night +
     0.36 * (1 - day - night) +
     0.18 * clouds * (1 - night);
-  for (const { sides } of trainSides)
-    for (const side of sides) side.emissiveIntensity = wrap.emissiveIntensity;
+  lightTrain();
 }
 
 // Keep the window in its own group so batching preserves its shadow casters.
@@ -1632,6 +1704,7 @@ const pane = new T.ShaderMaterial({
   uniforms: {
     night: { value: 0 }, lampOn: { value: 1 }, lampAt: { value: new T.Vector2(2, 2.8) },
     frost: { value: 0 }, rain: { value: 0 }, time: { value: 0 },
+    wiped: { value: null },
   },
   vertexShader: `
     varying vec2 at;
@@ -1641,6 +1714,7 @@ const pane = new T.ShaderMaterial({
     }`,
   fragmentShader: `
     uniform float night, lampOn, frost, rain, time;
+    uniform sampler2D wiped;
     uniform vec2 lampAt;
     varying vec2 at;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
@@ -1697,7 +1771,10 @@ const pane = new T.ShaderMaterial({
         float grain = 0.6 * noise(at * 3.0) + 0.4 * noise(vec2(at.x + at.y, at.x - at.y) * 9.0);
         float ice = smoothstep(0.45, 1.5, reach * (0.55 + grain));
         float fern = 0.7 + 0.3 * step(0.5, noise(vec2(at.x * 2.0 + at.y, at.y * 2.0 - at.x) * 7.0));
-        c = over(vec4(mix(vec3(0.86, 0.93, 1.0), vec3(0.42, 0.5, 0.72), night), 0.62 * ice * fern * frost), c);
+        float clear = texture2D(wiped, (at - vec2(-5.72, 1.35)) / vec2(11.44, 20.0)).a;
+        float mist = 0.115 + 0.075 * grain + 0.09 * exp(-edge);
+        vec3 tint = mix(vec3(0.86, 0.93, 1.0), vec3(0.42, 0.5, 0.72), night);
+        c = over(vec4(tint, max(mist, 0.62 * ice * fern) * (1.0 - clear)), c);
       }
       gl_FragColor = c;
     }`,
@@ -2214,6 +2291,7 @@ for (const button of document.querySelectorAll(".secret"))
     // A reduced-motion call shows the boat in the channel. Resume from there.
     const still = key === "river" && document.body.classList.contains("paused");
     active.set(key, still ? elapsed - taxiStill : elapsed);
+    if (key === "river") taxiHorn();
     requestDraw();
   };
 // Objects that open respond a little to the pointer or keyboard focus.
@@ -2301,7 +2379,7 @@ room.traverse((o) => {
 });
 // Merge from the inside out, after the shadow flags above are settled.
 merge(train, trainSides.map(({ face }) => face));
-packFacades(city);
+const lightOffices = packFacades(city);
 merge(city, [riverMesh, trainReflection]);
 // Keep these batches in creation order where opaque surfaces touch.
 packGrains([wood, metal, cream]);
@@ -2727,6 +2805,7 @@ function turnPage(t) {
   leftPage.visible = rightPage.visible = front.visible = back.visible = p > 0;
   loose.visible = p < 1;
   noteMesh.visible = p > 0;
+  if (!noteOpen && p > 0.04) rustle();
   noteOpen = smooth(p, 0.04, 0.5);
   const bend = [];
   let x = 0,
@@ -3302,6 +3381,8 @@ document.addEventListener("visibilitychange", () => {
 });
 document.addEventListener("motionchange", requestDraw);
 document.addEventListener("deskchange", requestDraw);
+const visitors = buildVisitors({ T, room, skyline, cam, cityCam, group, mesh, box, merge });
+const fog = windowGlass(T, cam, glazing, requestDraw);
 updateLighting();
 document.addEventListener("scenechange", updateLighting);
 resize();
@@ -3358,6 +3439,8 @@ function frame(now) {
   pane.uniforms.night.value = night;
   pane.uniforms.lampOn.value = lit ? 1 : 0;
   pane.uniforms.time.value = elapsed;
+  fog(elapsed);
+  visitors.update(elapsed, night, weather.exterior.snow);
   const note = message.classList.contains("revealed")
     ? message.textContent
     : "";
@@ -3394,6 +3477,7 @@ function frame(now) {
   }
   train.visible = progress < 1;
   reflectTrain(direction);
+  citySounds(resting, flight, progress, train.position.x * direction / (carPitch * trainScale));
   if (volume && audio.state === "running")
     volume.gain.setTargetAtTime(
       resting
@@ -3430,6 +3514,7 @@ function frame(now) {
 
 const towerEntries = Object.entries(towers);
 function drawExterior(paused) {
+  if (washer.visible) washer.lower(elapsed, cityReview);
   for (const [key, parts] of towerEntries) {
     const game = key === "hancock";
     const age = active.has(key)
