@@ -647,6 +647,8 @@ body:not(.ready) dialog[data-view="about"] {
   }
 }
 dialog[data-view="stats"] {
+  -webkit-user-select: none;
+  user-select: none;
   container-type: size;
   background: #121e32;
   border: clamp(4px, 0.7vw, 12px) solid #10141d;
