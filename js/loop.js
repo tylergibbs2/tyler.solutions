@@ -90,9 +90,8 @@ document.addEventListener(
   },
   true,
 );
-// Nothing sounds while the scene is paused, or saves itself up in a hidden tab.
-const audible = () => audio && soundRequested && !document.hidden &&
-  !document.body.classList.contains("paused");
+// Nothing saves itself up in a hidden tab.
+const audible = () => audio && soundRequested && !document.hidden;
 function clickSound() {
   if (!audible()) return;
   const tone = audio.createOscillator(),

@@ -17,9 +17,9 @@ const sounds = (() => {
   const between = (low, high) => low + (high - low) * Math.random();
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
   const clamp = (x, low = 0, high = 1) => Math.max(low, Math.min(high, x));
-  const live = () =>
-    soundRequested && context === audio && context?.state === "running" &&
-    !document.hidden && !document.body.classList.contains("paused");
+  const awake = () =>
+    soundRequested && context === audio && context?.state === "running" && !document.hidden;
+  const live = () => awake() && !document.body.classList.contains("paused");
 
   // Something hard, struck once: a few tones that die away at their own rates
   // under a short burst of noise. Each mode is [frequency, level, decay].
@@ -145,7 +145,9 @@ const sounds = (() => {
     muffler.Q.value = -3;
     muffler.frequency.value = open;
     outside.connect(muffler).connect(gate);
-    inside.connect(gate).connect(context.destination);
+    // Pausing stops the city, not the things on the desk.
+    gate.connect(context.destination);
+    inside.connect(context.destination);
     quiet = document.body.classList.contains("paused");
     gate.gain.value = quiet ? 0 : 1;
     noise = context.createBuffer(1, context.sampleRate * 4, context.sampleRate);
@@ -411,7 +413,7 @@ const sounds = (() => {
     },
   };
   function cue(name, detail = {}) {
-    if (Object.hasOwn(named, name) && live()) named[name](detail);
+    if (Object.hasOwn(named, name) && awake()) named[name](detail);
   }
   document.addEventListener("cue", ({ detail }) => cue(detail?.name, detail || {}));
 

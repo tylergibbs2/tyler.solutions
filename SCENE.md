@@ -11,6 +11,10 @@ and navigation remain available if the renderer cannot start.
 - `js/liveries.js` paints the advertising wraps for the train. `dressTrain()` puts one on a random car each pass and shows them all before repeating.
 - `js/desktop.js` runs the desktop on the monitor: its wallpaper, icons and the moving previews. A new project needs a row in `index.html`, an entry in `icons` and one in `demos`.
 - `js/notebook.js` paints the open notebook. The photo strip and sticky note are separate sheets that bend with the page (`layScraps()`). On the page beneath, each link in `#about` with the class `note` gets a sticky note laid over it (`layNotes()`). The two polaroids opposite take different photos from `img/polaroids` each time. Add one by numbering it next in line and raising `photoCount`.
+- `js/wind.js` times the gusts. Trees, weather and people all read the same front as it crosses the city.
+- `js/lights.js` gives every office window the hours it is lit. A shader compares them with the clock, so the window atlas is never uploaded again. `js/nightlife.js` runs the airplanes and the window washers.
+- `js/pigeon.js` is the bird on the ledge and what startles it. A click on bare glass is a knock.
+- `js/sounds.js` synthesizes every sound but the train's rumble. Outdoor sounds share a bus that is muffled near the desk and stops when paused. Other scripts ask for a sound with a `cue` event.
 - `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain, summer clear skies with occasional rain, and autumn falling leaves.
 - `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs, their addresses (`#projects`, `#about`, `#stats`) and CTA history.
 
@@ -41,6 +45,8 @@ Canvases render at up to twice the CSS resolution. `pace()` lowers that when fra
 The render loop sleeps in hidden tabs, when paused, and after a reading view settles. Call requestDraw() when changing visible scene state, or dispatch deskchange from a classic script. The notebook and card skip the exterior when all four camera corners point at the desktop.
 
 ## Checks
+
+`cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar`, `closing` and `horn`.
 
 Open each object and return with the Desk button, Escape and the browser's Back button, then load each address directly. The monitor, notebook and card sparkle now and then on every visit, except while hovered. The moon follows the real lunar phase, so check a few dates at night.
 

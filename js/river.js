@@ -1,4 +1,4 @@
-import { callDog, pedestrians, traffic } from "./street.js?v=1";
+import { callDog, pedestrians, traffic } from "./street.js?v=2";
 
 // The near banks frame a channel in the river behind the double-leaf bridge.
 export function buildRiver({
