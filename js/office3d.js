@@ -8,7 +8,7 @@ import {
 import {
   buildCake, buildChocolates, buildDuck, buildEyes, buildFireworks, buildFlags, buildFlute, buildHat,
   buildLanterns, buildNote, buildPie, buildPumpkin, buildShip, buildSword, buildTangerines, buildTree, gather,
-} from "./holidays.js?v=7";
+} from "./holidays.js?v=10";
 import { buildCat } from "./cat.js?v=1";
 import { buildPigeon } from "./pigeon.js?v=3";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
@@ -3773,7 +3773,7 @@ function frame(now) {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=6").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=7").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();

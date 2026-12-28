@@ -667,7 +667,8 @@ export function buildSword({ T }) {
   return sword;
 }
 
-// Something large and wedge-shaped goes by in front of the moon now and then.
+// Something large and wedge-shaped drops out of light speed beside the moon now
+// and then, crosses in front of it, and is gone again.
 export function buildShip({ T, city, chance, moonAt }) {
   // Flat facets in pixels, near enough, with the bow to the left.
   const facets = [
@@ -693,8 +694,49 @@ export function buildShip({ T, city, chance, moonAt }) {
   const o = new T.Mesh(geometry, new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide }));
   o.frustumCulled = o.visible = false;
   city.add(o);
-  const far = -78.5;
-  let age = -1, wait = 5;
+  const lit = (corners, shades) => {
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(corners, 3));
+    g.setAttribute("color", new T.Float32BufferAttribute(shades, 4));
+    const mesh = new T.Mesh(g, new T.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide,
+    }));
+    mesh.frustumCulled = mesh.visible = false;
+    city.add(mesh);
+    return mesh;
+  };
+  // The trail that a jump leaves, one unit long. A white core in two layers of
+  // blue glow, with thinner threads of light alongside.
+  const threads = [
+    // From, to, offset, half its height, color, brightness at each end.
+    [0, 1, 0, 9, [0.25, 0.5, 1], 0.2, 0.1], [0, 1, 0, 4, [0.45, 0.72, 1], 0.5, 0.3],
+    [0, 1, 0, 1.5, [0.95, 0.98, 1], 1, 0.75],
+    [0.06, 0.62, 7, 0.6, [0.7, 0.88, 1], 0.7, 0], [0.22, 0.95, -6, 0.6, [0.7, 0.88, 1], 0.6, 0],
+    [0.02, 0.4, -10, 0.5, [0.6, 0.8, 1], 0.5, 0], [0.35, 0.9, 11, 0.5, [0.6, 0.8, 1], 0.45, 0],
+  ];
+  const corners2 = [], shades = [];
+  for (const [a, b, y, tall, color, near, end] of threads)
+    for (const [x, up] of [[a, -1], [b, -1], [b, 1], [a, -1], [b, 1], [a, 1]]) {
+      corners2.push(x, y + up * tall, 0);
+      shades.push(...color, x === a ? near : end);
+    }
+  const trail = lit(corners2, shades);
+  // A glint where it stops and where it goes, like the ones on the desk.
+  const star = [], starShades = [];
+  for (const [size, turn, alpha] of [[1, 0, 1], [0.5, Math.PI / 4, 0.8]])
+    for (let i = 0; i < 8; i++) {
+      const point = (n) => {
+        const a = (n / 8) * 2 * Math.PI + turn, r = size * (n % 2 ? 0.13 : 1);
+        return [Math.cos(a) * r, Math.sin(a) * r, 0];
+      };
+      star.push(0, 0, 0, ...point(i), ...point(i + 1));
+      for (let j = 0; j < 3; j++) starShades.push(0.88, 0.95, 1, alpha);
+    }
+  const glint = lit(star, starShades);
+
+  const far = -78.5, bolt = 0.24, settle = 0.5, charge = 0.45, linger = 1.7, pace = 15;
+  const ease = (t) => T.MathUtils.smoothstep(t, 0, 1);
+  let age = -1, wait = 4;
   return {
     pass() {
       if (age < 0) age = 0;
@@ -705,18 +747,58 @@ export function buildShip({ T, city, chance, moonAt }) {
         if (on && wait < 0 && age < 0) age = 0;
         if (age >= 0) age += dt;
       }
-      o.visible = age >= 0;
-      if (!o.visible) return;
+      o.visible = trail.visible = glint.visible = false;
+      if (age < 0) return;
       const s = city.scale.x;
-      const px = 0.85 * (27 - far * s) / innerHeight / s * Math.max(1, innerHeight / 760);
-      const { x, y } = moonAt(far);
-      const from = half + 45 * px;
-      o.position.set(from - age * 26 * px, y - (from - age * 26 * px - x) * 0.03, far);
-      o.scale.setScalar(px);
-      if (o.position.x < -from) {
+      const pixel = 0.85 * (27 - far * s) / innerHeight / s, px = pixel * Math.max(1, innerHeight / 760);
+      const moon = moonAt(far), edge = half + 60 * px;
+      const stop = { x: moon.x + 64 * px, y: moon.y + 27 * px }, go = { x: moon.x - 100 * px, y: moon.y + 6 * px };
+      // It dives in from high on the right, clear of the roofs, and climbs out
+      // to the left.
+      const climb = (run) => Math.min(0.145 * innerHeight * pixel, 0.32 * run);
+      const enter = { x: edge, y: stop.y + climb(edge - stop.x) };
+      const leave = { x: -edge, y: go.y + climb(go.x + edge) };
+      const dive = Math.atan2(enter.y - stop.y, enter.x - stop.x), rise = Math.atan2(leave.y - go.y, go.x - leave.x);
+      // Lay the trail from the bright end to the far one.
+      const lay = (from, to, glow) => {
+        trail.visible = glow > 0.01;
+        trail.position.set(from.x, from.y, far + 0.01);
+        trail.rotation.z = Math.atan2(to.y - from.y, to.x - from.x);
+        trail.scale.set(Math.hypot(to.x - from.x, to.y - from.y) || 0.01, px * (0.25 + 0.75 * glow), 1);
+        trail.material.opacity = glow ** 1.4;
+      };
+      const flash = ({ x, y }, t) => {
+        glint.visible = t > 0 && t < 1;
+        if (!glint.visible) return;
+        glint.position.set(x, y, far + 0.02);
+        glint.scale.setScalar(px * 46 * Math.sin(Math.PI * Math.sqrt(t)));
+        glint.rotation.z = 0.5 * t;
+      };
+      const along = (from, to, t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+
+      const cruise = (stop.x - go.x) / (pace * px), jump = bolt + cruise, gone = jump + charge;
+      flash(age < jump ? stop : go, age < jump ? (age - bolt * 0.8) / 0.5 : (age - gone + 0.12) / 0.55);
+      if (age < bolt) lay(along(enter, stop, age / bolt), enter, 1);
+      else if (age < jump) lay(stop, enter, Math.max(0, 1 - (age - bolt) / linger));
+      else if (age > gone) lay(along(go, leave, Math.min(1, (age - gone) / (bolt * 0.8))), go,
+        Math.max(0, 1 - Math.max(0, age - gone - bolt) / linger));
+      if (age >= bolt && age < gone) {
+        // Out of the bolt it is still long and sliding, and settles level. Before
+        // it goes it tips its nose up, draws out and strains forward.
+        const landed = Math.min(1, (age - bolt) / settle), left = (1 - landed) ** 3;
+        const wound = Math.max(0, (age - jump) / charge);
+        const spot = along(stop, go, Math.min(1, (age - bolt) / cruise));
+        const tilt = dive * (1 - ease(Math.min(1, (age - bolt) / 1.3))) - rise * ease(Math.max(0, 1 - Math.max(0, jump - age) / 1.6));
+        const slip = 34 * px * left - 30 * px * wound ** 3;
+        o.visible = true;
+        o.position.set(spot.x + Math.cos(tilt) * slip, spot.y + Math.sin(tilt) * slip, far);
+        o.rotation.z = tilt;
+        const long = 1 + 2.4 * left + 1.7 * wound ** 3;
+        o.scale.set(px * long, px / Math.sqrt(long), px);
+      }
+      if (age > gone + bolt + linger) {
         age = -1;
-        wait = 30 + 50 * chance();
-        o.visible = false;
+        wait = 22 + 35 * chance();
       }
     },
   };
