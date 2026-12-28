@@ -2662,7 +2662,8 @@ function cool(dt) {
     heat = Math.max(0, heat - dt / 240);
     level = Math.max(0.12, level - dt / 680);
   }
-  brew.position.y = -0.115 * (1 - level);
+  // Only as low as can still be seen from the chair.
+  brew.position.y = -0.066 * (1 - level);
   brew.scale.x = brew.scale.z = 1 - 0.025 * (1 - level);
 }
 const outside = document.querySelector("#outside"),
