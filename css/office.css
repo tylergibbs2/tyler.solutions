@@ -36,6 +36,10 @@ main,
   inset: 0;
   overflow: hidden;
 }
+/* The fixed scene handles its own pinch. Dialogs keep browser zoom and scrolling. */
+.ready main {
+  touch-action: none;
+}
 main:after {
   content: "";
   position: absolute;

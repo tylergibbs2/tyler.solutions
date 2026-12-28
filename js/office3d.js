@@ -3451,12 +3451,14 @@ function framePath(id, from = home, to = destination(id)) {
     end: end.normalize(),
   };
 }
-// On a narrow page the whole turning sheet shows before the camera moves in.
+// Keep wide surfaces in frame until their opening action finishes.
 function standBack(id, to, f, progress) {
   // Give the card room to turn over without leaving the frame.
   if (id === "stats") return 1 + 0.6 * smooth(progress, 0, 0.36) * (1 - smooth(progress, 0.46, 0.98));
-  if (id !== "about") return 1;
   const fit = Math.max(1, to.pageWidth / (innerWidth * 0.91));
+  // Leave room for the name and command until they scroll off the CRT.
+  // Then move closer as the desktop opens to its full reading size.
+  if (id === "projects") return fit ** (f * (1 - smooth(progress, 0.69, 1)));
   return fit ** (f * (1 - smooth(progress, 0.48, 1)));
 }
 // Point the way back at the desk, for a flight that began somewhere else.
@@ -3552,7 +3554,11 @@ function fly(now) {
       (opening || (id === "stats" && !flight.apart) ? actionStart(id) : flight.returnFrom)) /
       actionDuration[id],
   );
-  distance *= standBack(id, to, f, progress);
+  const setback = standBack(id, to, f, progress);
+  distance *= setback;
+  // Match the desktop overlay to the zoom without stretching its text.
+  if (id === "projects")
+    dialog.style.transform = setback > 1 ? `scale(${1 / setback})` : "";
   cam.quaternion.slerpQuaternions(path.from.quaternion, to.quaternion, f);
   cam.position
     .lerpVectors(start, end, f)
@@ -4068,8 +4074,10 @@ function frame(now) {
       [...touches].every(({ clientY }) => clientY < foot) ? spread(touches) : 0;
   }, { passive: true });
   main.addEventListener("touchmove", (event) => {
-    if (!apart || event.touches.length !== 2) return;
+    if (event.touches.length < 2) return;
+    // A pinch that began on the desk must never zoom the browser viewport.
     if (event.cancelable) event.preventDefault();
+    if (!apart || event.touches.length !== 2) return;
     const by = spread(event.touches) / apart;
     if (by > 1.12) leanTo(1);
     else if (by < 0.89) leanTo(0);
@@ -4077,6 +4085,7 @@ function frame(now) {
   main.addEventListener("touchend", ({ touches }) => {
     if (touches.length < 2) apart = 0;
   });
+  main.addEventListener("touchcancel", () => { apart = 0; });
   deskButton.onclick = () => leanTo(0);
   document.addEventListener("keydown", ({ key, target }) => {
     if (key === "Escape" && leaning && !dialog.open && !target.closest?.(".panel")) leanTo(0);
