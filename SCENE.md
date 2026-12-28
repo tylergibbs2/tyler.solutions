@@ -6,8 +6,13 @@ and navigation remain available if the renderer cannot start.
 
 - `js/office3d.js` constructs the room and city, including the train and water taxi. Geometry uses Y up. The camera looks down the negative Z axis. The resize handler adjusts framing and projects the interactive objects onto HTML buttons. Keep the buttons outside the animated scene container.
 - `js/river.js` builds the bascule bridge, riverbanks and walkways.
+- `js/skyline.js` builds four buildings in older Chicago styles among the plain blocks. Make walls with `wall()`, which keeps every window the same size and joins the shared atlas.
 - `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain, summer clear skies with occasional rain, and autumn falling leaves.
 - `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs, their addresses (`#projects`, `#about`, `#stats`) and CTA history.
+
+## Seasons
+
+Each season sets the tree and planter colors in `js/river.js`. Trees are placed by hand in `planting`. The same trees stand all year. Only their colors and the snow change. `park()` lays the lawn, paths, beds and benches, and the walkers there follow `wander()`. Spring adds petals to the ground and autumn adds leaves. In winter `dust()` whitens upward faces inside the existing outdoor shaders, so ground and tree snow adds no draws. The same shader adds the worn patches, flecks and paving joints that keep the ground from looking flat, and a fraction added to a material slot (`userData.tone`) shifts the color of single leaf clumps. Snow that has to stand proud of an edge (the train roof, bridge railing and window ledge) uses meshes that are hidden the rest of the year.
 
 ## Drawing
 

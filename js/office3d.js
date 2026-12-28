@@ -1,4 +1,5 @@
-import { buildRiver } from "./river.js?v=9";
+import { buildRiver } from "./river.js?v=11";
+import { buildClassics } from "./skyline.js?v=1";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
@@ -62,18 +63,70 @@ const fixed = (material) => {
   return material;
 };
 const tinted = new Map();
-function tintedMaterial(source) {
-  const key = [source.type, source.flatShading, source.side].join();
-  if (!tinted.has(key))
-    tinted.set(
-      key,
-      new source.constructor({
-        vertexColors: true,
-        ...(source.isMeshLambertMaterial && { flatShading: source.flatShading }),
-        side: source.side,
-      }),
-    );
+function tintedMaterial(source, outdoors) {
+  // Snow only settles outside, so the room keeps its own copy.
+  const snowy = outdoors && source.isMeshLambertMaterial;
+  const key = [source.type, source.flatShading, source.side, snowy].join();
+  if (!tinted.has(key)) {
+    const material = new source.constructor({
+      vertexColors: true,
+      ...(source.isMeshLambertMaterial && { flatShading: source.flatShading }),
+      side: source.side,
+    });
+    tinted.set(key, snowy ? dust(material) : material);
+  }
   return tinted.get(key);
+}
+// Break up flat outdoor surfaces, then whiten the upward ones in winter. This
+// works in the existing draws, using the baked position and normal.
+const snowCover = { value: 0 };
+function dust(material) {
+  const compile = material.onBeforeCompile;
+  const key = "snow-" + material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key;
+  material.onBeforeCompile = (shader, target) => {
+    compile.call(material, shader, target);
+    shader.uniforms.snowCover = snowCover;
+    shader.vertexShader = "varying vec3 snowAt; varying float snowUp;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\nsnowAt = position; snowUp = normal.y;");
+    shader.fragmentShader =
+      `uniform float snowCover; varying vec3 snowAt; varying float snowUp;
+      float speck(vec2 p) {
+        return fract(sin(dot(floor(p), vec2(12.99, 78.23))) * 437.58);
+      }
+      float drift(vec2 p) {
+        vec2 f = fract(p);
+        f *= f * (3.0 - 2.0 * f);
+        return mix(mix(speck(p), speck(p + vec2(1, 0)), f.x),
+          mix(speck(p + vec2(0, 1)), speck(p + vec2(1, 1)), f.x), f.y);
+      }
+      ` +
+      shader.fragmentShader.replace("#include <alphatest_fragment>", `
+        float flake = speck(snowAt.xz * 7.0);
+        // Broad worn patches with a finer fleck over them.
+        float worn = drift(snowAt.xz * 0.75) + 0.5 * drift(snowAt.xz * 2.1 + 9.0) - 0.75;
+        float fleck = speck(snowAt.xz * 11.0) - 0.5;
+        float vary = 0.27 * worn + 0.15 * fleck;
+        // The lower walk is laid in staggered slabs.
+        if (snowAt.y > -0.27 && snowAt.y < -0.2) {
+          vec2 slab = vec2(snowAt.x * 2.1, snowAt.z * 1.5);
+          slab.y += 0.5 * mod(floor(slab.x), 2.0);
+          vec2 edge = abs(fract(slab) - 0.5);
+          vary = 0.2 * (speck(slab) - 0.5) + 0.05 * fleck
+            - 0.16 * step(0.46, max(edge.x, edge.y));
+        }
+        diffuseColor.rgb *= 1.0 + smoothstep(0.3, 0.55, snowUp) * vary * vec3(1.0, 0.9, 0.7);
+        // The bridge keeps the paving beneath it clear.
+        float open = max(step(1.2, snowAt.y), smoothstep(1.7, 2.6, abs(snowAt.z)));
+        float settled = snowCover * open * smoothstep(0.42, 0.78, snowUp) * (flake > 0.88 ? 0.6 : 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb,
+          mix(vec3(0.68, 0.76, 0.9), vec3(0.88, 0.92, 1.0), flake), settled);
+        // A little sheen keeps the snow readable at night.
+        totalEmissiveRadiance += settled * vec3(0.05, 0.062, 0.1);
+        #include <alphatest_fragment>`);
+  };
+  return material;
 }
 // A material slot is constant across each triangle in a merged mesh.
 const materialSlots = new WeakMap();
@@ -84,27 +137,33 @@ function shareMaterials(sources, material) {
 
 // Keep independently lit colors in a small palette instead of making
 // separate meshes for each color on both banks and both bridge leaves.
-function riverPalette(sources) {
-  const material = shareMaterials(sources, new sources[0].constructor());
+function riverPalette(sources, options) {
+  const material = shareMaterials(sources, new sources[0].constructor(options));
   const colors = sources.map((m) => m.color);
   const emissions = sources.map(() => new T.Color());
   material.customProgramCacheKey = () => "river-" + sources.length;
+  // The fraction of a slot varies its color, so parts can differ slightly.
   material.onBeforeCompile = (shader) => {
     shader.uniforms.paint = { value: colors };
     shader.uniforms.glow = { value: emissions };
     shader.vertexShader =
-      "attribute float slot; flat out int paintId;\n" +
+      "attribute float slot; flat out int paintId; flat out float tone;\n" +
       shader.vertexShader.replace("#include <begin_vertex>",
-        "#include <begin_vertex>\npaintId = int(slot);");
+        "#include <begin_vertex>\npaintId = int(slot);" +
+        "tone = fract(slot) > 0.0 ? fract(slot) * 2.0 - 1.0 : 0.0;");
     shader.fragmentShader =
-      "flat in int paintId; uniform vec3 paint[" + sources.length + "];" +
+      "flat in int paintId; flat in float tone; uniform vec3 paint[" + sources.length + "];" +
       "uniform vec3 glow[" + sources.length + "];\n" +
       shader.fragmentShader.replace("#include <color_fragment>",
-        "diffuseColor.rgb = paint[paintId];")
+        "diffuseColor.rgb = paint[paintId] * (1.0 + tone * vec3(0.38, 0.2, -0.1));" +
+        // Leaves get a loose dapple of lighter and darker clusters.
+        (options?.flatShading ? "if (paintId < 4 || paintId == 8) diffuseColor.rgb *= " +
+          "0.9 + 0.2 * speck(snowAt.xy * 5.0 + floor(snowAt.z * 5.0));" : ""))
         .replace("vec3 totalEmissiveRadiance = emissive;",
           "vec3 totalEmissiveRadiance = glow[paintId];");
   };
   if (!material.isMeshLambertMaterial) return;
+  dust(material);
   return () => {
     sources.forEach((m, i) =>
       emissions[i].copy(m.emissive).multiplyScalar(m.emissiveIntensity));
@@ -115,6 +174,8 @@ function riverPalette(sources) {
 // hides or is measured on its own belongs in keep, or in a group that was
 // merged earlier. Groups stay in place since buttons are aligned to them.
 function merge(root, keep = []) {
+  let outdoors = false;
+  for (let o = root; o; o = o.parent) outdoors ||= o === city;
   const batches = new Map();
   (function collect(parent, transform) {
     for (const o of [...parent.children]) {
@@ -126,7 +187,7 @@ function merge(root, keep = []) {
       const tint = fixedColors.has(o.material);
       const shared = materialSlots.get(o.material);
       const material = shared?.material ??
-        (tint ? tintedMaterial(o.material) : o.material);
+        (tint ? tintedMaterial(o.material, outdoors) : o.material);
       const { castShadow, receiveShadow, renderOrder } = o;
       const key = [material.uuid, castShadow, receiveShadow, renderOrder].join();
       if (!batches.has(key))
@@ -135,14 +196,15 @@ function merge(root, keep = []) {
           flags: { castShadow, receiveShadow, renderOrder },
         });
       batches.get(key).parts.push({
-        geometry: o.geometry, matrix, color: o.material.color, slot: shared?.slot,
+        geometry: o.geometry, matrix, color: o.material.color,
+        slot: shared && shared.slot + (o.userData.tone ?? 0),
       });
       parent.remove(o);
     }
   })(root, new T.Matrix4());
   for (const { material, tint, parts, flags } of batches.values()) {
     // Preserve the original material order for coplanar details.
-    if (parts[0].slot !== undefined) parts.sort((a, b) => a.slot - b.slot);
+    if (parts[0].slot !== undefined) parts.sort((a, b) => Math.floor(a.slot) - Math.floor(b.slot));
     const o = new T.Mesh(bake(parts, tint), material);
     // The transform is baked into vertex positions. Only the parent moves.
     o.matrixAutoUpdate = false;
@@ -407,6 +469,110 @@ function frameBuildings(a) {
 }
 
 const beacon = fixed(basic(0xff7072));
+// One window size for the whole city: four bays to the unit and three floors.
+// Each face samples only the bays and floors it has room for, so no wall
+// stretches its windows. A shared facade has to be at least as large.
+function glaze(o, w, h, d, cols, rows) {
+  const front = Math.max(1, Math.round(w * 4)),
+    side = Math.max(1, Math.round(d * 4)),
+    floors = Math.max(1, Math.round(h * 3)) / rows;
+  const { uv, normal } = o.geometry.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const flank = Math.abs(normal.getX(i)) > 0.5;
+    const from = flank ? Math.min(front, cols - side) : 0;
+    uv.setXY(i, (from + uv.getX(i) * (flank ? side : front)) / cols, uv.getY(i) * floors);
+  }
+}
+function wall(parent, x, y, z, w, h, d, base, lit) {
+  const cols = Math.max(1, Math.round(w * 4)) + Math.max(1, Math.round(d * 4)),
+    rows = Math.max(1, Math.round(h * 3));
+  const o = mesh(parent, new T.BoxGeometry(), facade(cols, rows, base, lit), x, y + h / 2, z);
+  o.scale.set(w, h, d);
+  glaze(o, w, h, d, cols, rows);
+}
+// Run something on its own random sequence, then hand the scene's back.
+function apart(start, run) {
+  const saved = seed;
+  seed = start;
+  const result = run();
+  seed = saved;
+  return result;
+}
+// Step the scene's sequence as a facade of this size would. The rest of the
+// city was laid out from what follows.
+function skipFacade(cols, rows, lit) {
+  for (let i = 0; i < cols * rows; i++) if (random() >= lit) random();
+}
+const classics = buildClassics({ T, city, mesh, box, wall });
+// Pick details from the building's place in line, apart from the scene RNG.
+const choose = (k, count) => {
+  const n = Math.sin(k * 12.9898) * 43758.5453;
+  return Math.floor((n - Math.floor(n)) * count);
+};
+const stone = [0x373044, 0x3f3a4c, 0x3a4052];
+// One water tank on each side of the river, on roofs that show from the desk.
+// These are slopes from the camera, so they hold at any depth.
+const tankSpots = [-0.514, 0.571];
+// Mostly plain roofs, with a setback, cornice, hip or some equipment.
+function roofline(parent, k, x, y, z, w, depth, colors = stone) {
+  const main = colors[choose(k + 3, colors.length)];
+  const block = (dx, dy, dz, a, b, c) => box(parent, main, x + dx, y + dy + b / 2, z + dz, a, b, c);
+  function rooftop(kind) {
+    const front = depth * 0.24;
+    if (kind === 0) // A row of cooling units
+      for (let i = 0; i < 3; i++) block(w * (0.08 + i * 0.14), 0, front, w * 0.1, 0.2, 0.36);
+    else if (kind === 1) { // A pitched skylight
+      const glass = cyl(parent, 0x6f8797, x + w * 0.2, y + 0.13, z + front, 0, Math.SQRT1_2, 1, 4);
+      glass.geometry.rotateY(Math.PI / 4);
+      glass.scale.set(w * 0.36, 0.26, 0.9);
+    } else if (kind === 2) // A roof garden
+      for (let i = 0; i < 4; i++)
+        box(parent, [0x4d6a4c, 0x5b7750][i % 2], x + w * (0.02 + i * 0.12), y + 0.08 + (i % 3) * 0.03,
+          z + front, w * 0.11, 0.16 + (i % 3) * 0.06, 0.4);
+    else // A stair head and a pair of flues
+      for (const [dx, a, b] of [[0.12, 0.2, 0.32], [0.28, 0.05, 0.46], [0.35, 0.05, 0.38]])
+        block(w * dx, 0, front, w * a, b, w * a);
+  }
+  const distance = 29.7 - z;
+  const spot = parent === city && z > -30
+    ? tankSpots.findIndex((slope) => Math.abs(x - slope * distance) < w / 2) : -1;
+  if (spot >= 0) {
+    tankSpots.splice(spot, 1);
+    // Stand it at the outer end, clear of the buildings nearer the middle.
+    const at = w * 0.22 * Math.sign(x);
+    block(-at, 0, 0, w * 0.4, 0.28, depth * 0.5);
+    for (const dx of [-0.17, 0.17]) block(at + dx, 0, 0.3, 0.05, 0.36, 0.05);
+    cyl(parent, 0x5a4540, x + at, y + 0.56, z + 0.3, 0.25, 0.25, 0.4, 8);
+    cyl(parent, 0x453840, x + at, y + 0.86, z + 0.3, 0, 0.29, 0.2, 8);
+    return;
+  }
+  switch (choose(k, 10)) {
+    case 0:
+    case 1: // Setbacks
+      block(0, 0, 0, w * 0.74, 0.5, depth * 0.74);
+      block(0, 0.5, 0, w * 0.46, 0.4, depth * 0.46);
+      break;
+    case 2: { // Hipped roof
+      const o = cyl(parent, main, x, y + 0.35, z, 0, Math.SQRT1_2, 1, 4);
+      o.geometry.rotateY(Math.PI / 4);
+      o.scale.set(w * 0.9, 0.7, depth * 0.9);
+      break;
+    }
+    case 3: // Heavy cornice
+      block(0, 0, 0, w + 0.2, 0.15, depth + 0.2);
+      block(0, 0.15, 0, w * 0.4, 0.28, depth * 0.4);
+      break;
+    case 4:
+    case 5: { // Something on the roof
+      block(-w * 0.22, 0, -depth * 0.1, w * 0.34, 0.3, depth * 0.4);
+      rooftop(choose(k + 21, 4));
+      break;
+    }
+    default: // Flat, with a plant room
+      block(w * (choose(k + 9, 3) - 1) * 0.16, 0, 0, w * 0.5, 0.36, depth * 0.6);
+  }
+}
+let plot = 0;
 for (let row = 0; row < 3; row++) {
   let x = -47;
   while (x < 47) {
@@ -414,29 +580,36 @@ for (let row = 0; row < 3; row++) {
       baseHeight =
         2.3 + random() ** 2 * (10 - row * 3) + Math.sin(x * 0.31) * 0.8,
       h = x > 0 && x < 10 ? Math.min(baseHeight, 6.4) : baseHeight;
-    const wall = facade(
-      Math.round(w * 4),
-      Math.round(baseHeight * 3),
-      ["#28314e", "#443956", "#26283e"][row],
-      0.08 + random() * 0.23,
-    );
+    const base = [
+      ["#28314e", "#30365a"], ["#443956", "#3d3b58"], ["#26283e", "#38303f"],
+    ][row][choose(++plot, 2)];
+    const lit = 0.08 + random() * 0.23;
+    skipFacade(Math.round(w * 4), Math.round(baseHeight * 3), lit);
     const z = -36 + row * 10 - random() * 3;
-    box(city, wall, x, h / 2 - 4, z, w, h + 5.4, 3);
-    box(city, 0x292538, x, h - 1.26, z, w + 0.06, 0.15, 3.1);
-    box(city, 0x373044, x, h - 1, z, w * 0.52, 0.6, 2);
-    if (random() < 0.27) {
-      box(city, 0x262436, x, h - 0.39, z, 0.055, 1.56, 0.06);
-      box(city, beacon, x, h + 0.42, z, 0.116, 0.116, 0.116);
+    const tall = random() < 0.27;
+    if (row < 2 || classics.clear(x, w)) {
+      // The nearest row stands on the quay, clear of the river beneath it.
+      const foot = row === 2 ? 0.2 : -6.7;
+      apart(700 + plot * 31, () => wall(city, x, foot, z, w, h - 1.3 - foot, 3, base, lit));
+      box(city, 0x292538, x, h - 1.26, z, w + 0.06, 0.15, 3.1);
+      roofline(city, plot, x, h - 1.19, z, w, 3);
+      // Only a few of the tallest carry a warning light, off to one side.
+      if (tall && h > 5) {
+        box(city, 0x262436, x + w * 0.3, h - 0.6, z, 0.045, 1.2, 0.045);
+        box(city, beacon, x + w * 0.3, h + 0.03, z, 0.08, 0.08, 0.08);
+      }
     }
     x += w + 0.15;
   }
 }
-// Continuous ground under the skyline, with lower storefronts behind the L.
-box(city, 0x302a3b, 0, -2.4, -17, 78, 3.8, 14);
+apart(4181, classics.build);
+// Ground under the skyline, open where the river runs through it, with lower
+// storefronts behind the L.
+for (const side of [-1, 1]) box(city, 0x302a3b, side * 23.4, -2.4, -17, 32, 3.8, 14);
 for (let x = -32; x < 32; x += 3.4) {
   // Seat storefronts on the far quay so its top cannot bury their windows.
   const h = 1.45 + random() * 1.23;
-  box(city, facade(11, 7, "#372734", 0.4), x, h / 2 + 0.22, -12.9, 3.38, h, 2);
+  box(city, facade(11, 7, ["#6d4c48", "#5b4c60", "#765b4c"][Math.round(x / 3.4 + 10) % 3], 0.4), x, h / 2 + 0.22, -12.9, 3.38, h, 2);
   box(city, 0x463546, x, h + 0.24, -12.9, 3.44, 0.16, 2.1);
 }
 const dark = fixed(basic(0x121629)),
@@ -678,7 +851,18 @@ const towers = {
     cols: Math.round(w * 5), sideCols: 8,
   }))),
 };
-const water = texture(1024, 512, (c) => {
+const water = texture(1024, 768, (c) => {
+  // The far reach under the bridge. It has its own sequence, so the water in
+  // front keeps its pattern.
+  let state = 233;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  c.fillStyle = "#735973";
+  c.fillRect(0, 0, 1024, 256);
+  for (let i = 0; i < 7500; i++) {
+    c.fillStyle = rand() > 0.5 ? "#b3ebff21" : "#15123844";
+    c.fillRect(rand() * 1024, rand() * 256, rand() * 9 + 1, 1 + rand() * 2);
+  }
+  c.translate(0, 256);
   const g = c.createLinearGradient(0, 0, 0, 512);
   g.addColorStop(0, "#735973");
   g.addColorStop(0.42, "#275576");
@@ -693,21 +877,27 @@ const water = texture(1024, 512, (c) => {
       c.fillStyle = random() > 0.45 ? "#ffbc69ae" : "#ff864d69";
     c.fillRect(x, y, random() * 9 + 1, 1 + random() * 2);
   }
-  // The texture runs from z = -9 to 23. Shade the channel under the bridge.
-  const shade = c.createLinearGradient(0, 0, 0, 208);
-  shade.addColorStop(0, "#141729");
-  shade.addColorStop(0.3, "#141729ef");
-  shade.addColorStop(0.7, "#141729a0");
-  shade.addColorStop(1, "#14172900");
-  c.fillStyle = shade;
-  c.fillRect(0, 0, 1024, 208);
 });
 // Paint a broken path of light below the sun or moon. The existing UV
 // animation moves the glints with the current without another render pass.
 const riverPaint = water.map.image.getContext("2d");
-const baseRiver = riverPaint.getImageData(0, 0, 1024, 512);
+riverPaint.resetTransform();
+const baseRiver = riverPaint.getImageData(0, 0, 1024, 768);
+// The channel under the bridge is dark at night and open water by day.
+const channel = new T.Color();
 function reflectSky({ skyX, day, night, clouds, moonlight }) {
   riverPaint.putImageData(baseRiver, 0, 0);
+  // The texture runs from z = -25 to 23, at 16 pixels to the unit.
+  const open = day + 0.4 * (1 - day - night);
+  channel.set(0x141729).lerp(new T.Color(0x3f7695), open);
+  const shade = riverPaint.createLinearGradient(0, 0, 0, 464);
+  for (const [at, alpha] of [
+    [0, 1 - 0.25 * open], [0.6, 1 - 0.38 * open], [0.7, 0.94 - 0.45 * open],
+    [0.87, 0.63 - 0.4 * open], [1, 0],
+  ])
+    shade.addColorStop(at, channel.getStyle().replace("rgb(", "rgba(").replace(")", "," + alpha + ")"));
+  riverPaint.fillStyle = shade;
+  riverPaint.fillRect(0, 0, 1024, 464);
   const tint = night > 0.5 ? "#c3dbff" : day > 0.5 ? "#fff9e0" : "#ffb45b";
   const shine = night > 0.5 ? 0.2 + 0.8 * moonlight : 1;
   const slope = (skyX - 0.5) * 0.85 * innerWidth / innerHeight;
@@ -722,7 +912,7 @@ function reflectSky({ skyX, day, night, clouds, moonlight }) {
     const x = slope * (27 / scale - z) + dx;
     riverPaint.globalAlpha = shine * (1 - clouds) * Math.min(1, (z - 1.2) / 3) *
       (0.1 + rand() * 0.54) / (1 + dx * dx * 2);
-    riverPaint.fillRect(512 + x * 1024 / 60, (z + 9) * 16, 1 + rand() * 8, 1.5);
+    riverPaint.fillRect(512 + x * 1024 / 60, (z + 25) * 16, 1 + rand() * 8, 1.5);
   }
   river.reflections(riverPaint, rand, 1 - day);
   riverPaint.restore();
@@ -731,8 +921,8 @@ function reflectSky({ skyX, day, night, clouds, moonlight }) {
 // Ripple the reflections in texture space so the waterline stays fixed.
 // Only the center eight columns of the original 60-unit grid can be seen
 // between the banks. Keep the original spacing and reflection coordinates.
-const riverSurface = new T.PlaneGeometry(20, 32, 8, 96);
-const riverMesh = mesh(city, riverSurface, water, 0, -1.15, 7);
+const riverSurface = new T.PlaneGeometry(20, 48, 8, 144);
+const riverMesh = mesh(city, riverSurface, water, 0, -1.15, -1);
 riverMesh.rotation.x = -Math.PI / 2;
 const riverUV = riverSurface.attributes.uv;
 for (let i = 0; i < riverUV.count; i++)
@@ -743,12 +933,12 @@ function rippleWater(time) {
   for (let i = 0; i < riverUV.count; i++) {
     const u = stillUV.getX(i),
       v = stillUV.getY(i);
-    const current = Math.sin(126 * v + 19 * u + time * 1.35);
-    const ripple = Math.sin(202 * v - 43 * u + time * 1.9);
+    const current = Math.sin(189 * v + 19 * u + time * 1.35);
+    const ripple = Math.sin(303 * v - 43 * u + time * 1.9);
     riverUV.setXY(
       i,
       u + 0.0013 * current + 0.0006 * ripple,
-      v + 0.0018 * ripple,
+      v + 0.0012 * ripple,
     );
   }
   riverUV.needsUpdate = true;
@@ -858,6 +1048,7 @@ const river = buildRiver({
   fixed,
   merge,
   riverPalette,
+  dust,
 });
 // CTA 5000-series cars. Paint the fluting, glazing and legends at the same
 // scale on each car, with separate geometry for the roof, trucks and cab.
@@ -1070,14 +1261,35 @@ function reflectTrain(direction) {
   alphaMap.offset.set(0.004 * Math.sin(elapsed * 1.3), elapsed * 0.012);
   trainReflection.material.opacity = trainGlow;
 }
+// A dusting along the roofs. The camera sits level with them, so most of it
+// has to show as an uneven lip over the near edge.
+const trainSnow = group(train);
+{
+  const snow = new T.MeshLambertMaterial({
+    color: 0xf1f5ff, emissive: 0x9aa6cf, emissiveIntensity: 0.22,
+  });
+  for (let j = 0; j < 6; j++) {
+    const x = -j * carPitch;
+    box(trainSnow, snow, x, 1.374, 0, 5.3, 0.06, 0.73);
+    box(trainSnow, snow, x, 1.322, 0, 5.46, 0.04, 0.95);
+    for (let i = 0; i < 17; i++) {
+      const lump = Math.sin(i * 2.3 + j * 1.9) + 0.6 * Math.sin(i * 5.1 + j);
+      const h = 0.13 + 0.045 * lump;
+      box(trainSnow, snow, x - 2.6 + i * 0.325, 1.33 - h / 2, 0.525, 0.325, h, 0.06);
+      box(trainSnow, snow, x - 2.6 + i * 0.325, 1.41 + 0.018 * lump, 0.14, 0.325, 0.07, 0.42);
+    }
+  }
+}
+merge(trainSnow);
 // Two instanced layers beyond the original blocks. Keep the central sky open.
 const officeSeed = seed;
 [-46, -62].forEach((z, layer) => {
   const row = group(city, 0, 0, z);
-  const glass = ["#455475", "#394362", "#585370"].map((color) =>
-    facade(14, 42, color, 0.085),
-  );
-  const crown = new T.MeshLambertMaterial({ color: 0x434762 });
+  const glass = ["#455475", "#394362", "#585370"].map((color, i) => {
+    skipFacade(14, 42, 0.085);
+    return apart(90 + i + layer * 7, () => facade(44, 60, color, 0.085));
+  });
+  const crowns = [0x434762, 0x484c66];
   for (let x = -94; x < 94;) {
     const w = 2.4 + random() * 4.3;
     const center = x + w / 2;
@@ -1085,10 +1297,11 @@ const officeSeed = seed;
     const h = 6.8 + layer * 1.9 + random() ** 2 * (2.1 + 7.6 * gap);
     const depth = -random() * 5;
     const wall = glass[Math.floor(random() * glass.length)];
-    box(row, wall, center, h / 2 - 1, depth, w, h, 3.6);
-    box(row, crown, center, h - 0.65, depth, w * 0.68, 0.75, 2.5);
-    if (random() < 0.35)
-      box(row, crown, center, h + 0.45, depth, 0.12, 2.3, 0.12);
+    const tower = mesh(row, new T.BoxGeometry(), wall, center, h / 2 - 1, depth);
+    tower.scale.set(w, h, 3.6);
+    glaze(tower, w, h, 3.6, 44, 60);
+    random();
+    roofline(row, ++plot, center, h - 1.02, depth, w, 3.2, crowns);
     x += w + 0.28;
   }
 });
@@ -1133,8 +1346,9 @@ function updateLighting() {
   skyline.fog.far = cityCam.position.z + scale * (78 - 13 * clouds - 6 * dusk);
   water.color.set(0xffdbcb).lerp(new T.Color(0xe5f4ff), day)
     .lerp(new T.Color(0x727eac), night);
-  river.light(glow, day, night, water.color, snow);
-  ledgeSnow.visible = snow;
+  river.light(glow, day, night, water.color, snow, season);
+  ledgeSnow.visible = trainSnow.visible = snow;
+  snowCover.value = snow ? 1 : 0;
   trainGlow = night + 0.45 * dusk;
   ambient.color.set(0xffe3d0).lerp(diffuse, 0.52 + 0.38 * night);
   ambient.groundColor.set(0xad7770).lerp(new T.Color(0x705471), night);
@@ -1405,30 +1619,32 @@ const porcelain = new T.MeshPhongMaterial({
   flatShading: true,
 });
 const dinerBlue = 0x134476;
-cyl(mug, porcelain, 0, 0.3, 0, 0.28, 0.262, 0.524, 14);
-cyl(mug, dinerBlue, 0, 0.038, 0, 0.258, 0.23, 0.066, 14);
+// An open cup, with the inside wall showing above the coffee.
+const cupWall = new T.CylinderGeometry(0.28, 0.262, 0.524, 8, 1, true);
+mesh(mug, cupWall, porcelain, 0, 0.3, 0);
+const cupInside = new T.CylinderGeometry(0.262, 0.25, 0.2, 8, 1, true);
+cupInside.index.array.reverse();
+mesh(mug, cupInside, porcelain, 0, 0.462, 0);
+cyl(mug, dinerBlue, 0, 0.038, 0, 0.258, 0.23, 0.066, 8);
 for (const y of [0.12, 0.46, 0.49])
-  cyl(mug, dinerBlue, 0, y, 0, 0.264 + y * 0.035, 0.264 + y * 0.035, 0.014, 14);
+  cyl(mug, dinerBlue, 0, y, 0, 0.264 + y * 0.035, 0.264 + y * 0.035, 0.014, 8);
 mesh(
   mug,
-  new T.TorusGeometry(0.275, 0.021, 6, 14),
+  new T.TorusGeometry(0.275, 0.021, 4, 8),
   porcelain,
   0,
   0.566,
   0,
 ).rotation.x = Math.PI / 2;
-cyl(mug, 0x341b10, 0, 0.564, 0, 0.256, 0.256, 0.006, 14);
-mesh(mug, new T.TorusGeometry(0.159, 0.047, 6, 10), porcelain, 0.309, 0.32, 0);
-const heart = texture(192, 128, (c) => {
-  c.fillStyle = "#b32e2b";
-  c.beginPath();
-  c.moveTo(96, 117);
-  c.bezierCurveTo(-45, 31, 49, -18, 96, 39);
-  c.bezierCurveTo(143, -18, 237, 31, 96, 117);
-  c.fill();
-});
-heart.alphaTest = 0.5;
-panel(mug, heart, -0.032, 0.29, 0.28, 0.267, 0.19).rotation.y = -0.115;
+// Flat shapes in a few browns, sharing the mug's draw.
+for (const [geometry, color, x, y, z] of [
+  [new T.CircleGeometry(0.256, 8), 0x7a4522, 0, 0.5, 0],
+  [new T.CircleGeometry(0.218, 8), 0x42200f, 0, 0.504, 0],
+  [new T.RingGeometry(0.11, 0.155, 3, 1, 1.75, 1.15), 0x7d4a28, 0, 0.508, 0],
+  [new T.CircleGeometry(0.024, 5), 0x9c6334, 0.1, 0.508, -0.09],
+])
+  mesh(mug, geometry, color, x, y, z).rotation.x = -Math.PI / 2;
+mesh(mug, new T.TorusGeometry(0.159, 0.047, 4, 7), porcelain, 0.309, 0.32, 0);
 target(".coffee", group(mug, 0, 0.33, 0), 0.75, 0.67);
 const steam = Array.from({ length: 6 }, () =>
   mesh(
