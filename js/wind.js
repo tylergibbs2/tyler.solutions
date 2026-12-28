@@ -57,6 +57,8 @@ var wind = (() => {
   return {
     at,
     since,
+    // The side it mostly comes from, for the whole visit.
+    prevailing,
     uniforms,
     get strength() {
       return at(elapsed);

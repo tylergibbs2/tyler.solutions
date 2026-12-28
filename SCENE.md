@@ -17,6 +17,8 @@ and navigation remain available if the renderer cannot start.
 - `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain on four days in ten, summer clear skies with occasional rain, and autumn falling leaves.
 - `js/holidays.js` holds what only turns up on certain days. `js/almanac.js` names the day by the visitor's own date, one at a time (a fixed date beats a rule, which beats a season) and works out Lunar New Year from the moon, and `decorate()` in `js/office3d.js` puts them out: a jack-o'-lantern (October 31) or a small tree (December 24 and 25) in place of the lamp, and a party hat with fireworks after dark (December 31 and January 1). On March 17 and the parade Saturday before it, `reflectSky()` dyes the river and `dress()` puts people in green. `treats` sets out one more thing on the desk, and food or drink stands in for the coffee mug: a champagne flute (New Year's), flags (July 4, with red, white and blue fireworks), chocolates (February 14, with a heart on the Hancock), pie (Thanksgiving) or a cake whose candles blow out (August 7). On the second Sunday of October marathon runners take the bridge from 7 until dusk. On April 1 the train crosses upside down, the cars drive in reverse and the pigeon wears a hat. So that nobody takes that for a bug, the desk has googly eyes (add a row to `spots`), the monitor has a note and a giant rubber duck comes down the river. On Friday the 13th `js/cat.js` puts a black cat on the sill instead of the pigeon. May 4 swaps the lamp for a sword of light and sends a ship past the moon, which jumps in and out of light speed (`buildShip()`). Lunar New Year hangs lanterns on the bridge for fifteen days, with red and gold fireworks on the first and last. Pride (the last Sunday of June) paints bands on the towers and wraps a train car. Hanukkah swaps the lamp for a menorah that gains a candle each evening at four (`almanac.hanukkahNight()`). Leap Day has a frog on the sill (`js/frog.js`). Pi Day has a pie, and Programmer's Day (the 256th of the year) a small duck, with digits or falling code behind the name on the monitor. The code falls in the towers' windows too (`js/backdrops.js`). A new stand-in for the lamp returns its own light, name and size.
 - `js/panel.js` is the control panel. Type the Konami code at the desk (up, up, down, down, left, right, left, right, B, A) or swipe the eight directions on a touch screen. It loads on first use with `css/panel.css`, sets the time, season, sky and moon through `weather.ask()`, and brings on events through `cues`. Give a new event a cue and a button there.
+- `js/clouds.js` draws each cloud on a small canvas of its own and slides it, so drifting repaints nothing. `js/weather.js` gives them their colors.
+- `js/ice.js` puts ice on the river in January and February. The slabs sit above the train's reflection and part for the water taxi, whose course is `laneAt()`.
 - `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs, their addresses (`#projects`, `#about`, `#stats`) and CTA history.
 
 ## Seasons
@@ -26,6 +28,10 @@ Each season sets the tree and planter colors in `js/river.js`. Trees are placed 
 ## Window
 
 The `pane` shader draws the glare, the lamp reflected at night, rain on the glass and winter frost in one pass. The walls, drapes and pictures beside the window hide the ends of the city on wide screens, and `coveredSides` skips drawing the city behind them.
+
+## Lamps and coffee
+
+`streetLamps()` in `js/river.js` lights the lamps along the walks one at a time over about five minutes at dusk. Each has a number, kept in the `sway` attribute of its parts, and the shader reads how bright it is. The same shader draws the figure that passes the bridge house windows at night. `cool()` in `js/office3d.js` thins the steam over four minutes and lowers the coffee over ten, until the mug is tapped.
 
 ## Moving between views
 
@@ -47,7 +53,7 @@ The render loop sleeps in hidden tabs, when paused, and after a reading view set
 
 ## Checks
 
-`cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar`, `train`, `sparkle`, `fireworks`, `ship` and `closing`. The control panel has a button for each.
+`cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar`, `train`, `sparkle`, `fireworks`, `ship`, `lamps`, `operator`, `coffee` and `closing`. The control panel has a button for each.
 
 Open each object and return with the Desk button, Escape and the browser's Back button, then load each address directly. The monitor, notebook and card sparkle now and then on every visit, except while hovered. The moon follows the real lunar phase, so check a few dates at night.
 

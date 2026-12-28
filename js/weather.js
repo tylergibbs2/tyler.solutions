@@ -4,10 +4,11 @@ const weather = (() => {
   const surface = document.querySelector("#sky");
   const sky = surface.getContext("2d");
   // From js/almanac.js, by the visitor's own calendar.
+  let sunHigh = 0, sunset = 18, frozen = false;
   let holiday, season, night, mode, day, hour, skyX, moonlight;
   // What the control panel (js/panel.js) has asked for. The clock keeps running
   // from the time it was set to, and null leaves the rest to the calendar.
-  const calendar = { shift: 0, season: null, mode: null, phase: null };
+  const calendar = { shift: 0, season: null, mode: null, phase: null, ice: null };
   let asked = { ...calendar };
   const clamp = (n) => Math.max(0, Math.min(1, n));
   let darkness = 0;
@@ -25,6 +26,10 @@ const weather = (() => {
     season = Math.floor(((month + 1) % 12) / 3);
     const daylight = daylightFor(month);
     const sun = daylight - Math.abs(hour - 12.5);
+    sunHigh = sun;
+    sunset = 12.5 + daylight;
+    // The river only freezes in the two coldest months.
+    frozen = asked.ice ?? month < 2;
     night = clamp((0.15 - sun) / 1.35);
     day = clamp((sun - 0.25) / 1.85);
     mode = ["Snow", "Rain", "Clear", "Autumn leaves"][season];
@@ -166,17 +171,19 @@ const weather = (() => {
       facet("#fffde1", [...rim.slice(8, 12), [-0.28, -0.58]]);
     }
     sky.restore();
-    for (let i = 0; i < 62; i++) {
-      let u = w * (0.5 + 0.54 * Math.sin(i * 31)),
-        v = h * (0.17 + 0.14 * Math.sin(i * 71));
-      sky.fillStyle = night > 0.5 ? "#aea0f11c" : "#fff4e343";
-      sky.beginPath();
-      sky.moveTo(u, v);
-      sky.lineTo(u + w * 0.14, v);
-      sky.lineTo(u + w * 0.05, v - h * 0.008);
-      sky.lineTo(u + w * 0.03, v - h * 0.008);
-      sky.fill();
-    }
+    // White by day, warm at the ends of it, and barely lighter than the sky at
+    // night. Rain and snow bring heavier ones.
+    const tone = (dawn, noon, dark) => {
+      const color = mix(mix(dawn, noon, day), dark, night);
+      return "rgb(" + (cold ? mix(color, mix([150, 158, 182], [58, 58, 92], night), 0.5) : color) + ")";
+    };
+    clouds.paint({
+      light: tone([255, 214, 178], [255, 255, 255], [104, 98, 158]),
+      mid: tone([244, 168, 150], [231, 241, 249], [82, 77, 134]),
+      dark: tone([196, 122, 146], [190, 214, 233], [63, 59, 110]),
+      thick: 0.92 - 0.12 * night, thin: 0.42 - 0.2 * night, grey: cold,
+      sun: x / w < 0.5 ? -1 : 1,
+    });
     document.dispatchEvent(new Event("scenechange"));
     surface.parentElement.setAttribute(
       "aria-label",
@@ -244,7 +251,8 @@ const weather = (() => {
       c.fillStyle = "#f2f3ff";
       for (const star of stars) {
         c.globalAlpha =
-          darkness * (0.46 + 0.29 * Math.sin(t * star.frequency + star.phase));
+          darkness * (0.46 + 0.29 * Math.sin(t * star.frequency + star.phase)) *
+          clouds.clear(width * star.x, crossbar * star.y);
         c.fillRect(
           left + width * star.x,
           top + (crossbar - top) * star.y,
@@ -309,6 +317,9 @@ const weather = (() => {
       asked = { ...(changes ? asked : calendar), ...changes };
       update();
     },
+    get sunset() {
+      return sunset;
+    },
     get now() {
       return new Date(Date.now() + asked.shift);
     },
@@ -328,6 +339,8 @@ const weather = (() => {
         hour,
         skyX,
         moonlight,
+        sun: sunHigh,
+        frozen,
         snow: mode === "Snow",
         rain: mode === "Rain",
         clouds: mode === "Rain" ? 0.85 : mode === "Snow" ? 0.62 : 0,

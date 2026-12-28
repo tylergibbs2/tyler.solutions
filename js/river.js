@@ -1,6 +1,109 @@
 import { callDog, pedestrians, traffic } from "./street.js?v=6";
 
 // The near banks frame a channel in the river behind the double-leaf bridge.
+// The lamps along the walks. They come on one after another as it gets dark,
+// each with a flicker, and go off again in the morning. The same material has
+// the windows of the bridge houses, where somebody walks past at night.
+function streetLamps(T, gold, pools) {
+  const most = 32, levels = new Array(most).fill(0);
+  const uniforms = {
+    lampOn: { value: levels }, lampOff: { value: new T.Color() },
+    // Which house, how far across its window, and the height of a step.
+    passer: { value: new T.Vector3(0, 0, 0) },
+  };
+  const each = (material, chunk, code) => {
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = "attribute vec2 sway; uniform float lampOn[" + most + "];\n" +
+        "varying float lampLit; varying vec3 goldAt;\n" +
+        shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\ngoldAt = position;\n" +
+          "lampLit = sway.y > 0.0 ? lampOn[int(sway.x + 0.5)] : -1.0;");
+      shader.fragmentShader = "varying float lampLit; varying vec3 goldAt; uniform vec3 lampOff, passer;\n" +
+        shader.fragmentShader.replace("#include <" + chunk + ">", "#include <" + chunk + ">\n" + code);
+    };
+  };
+  for (const material of pools)
+    each(material, "map_fragment", "if (lampLit >= 0.0) diffuseColor.a *= lampLit;");
+  each(gold, "color_fragment", `
+    if (lampLit >= 0.0) diffuseColor.rgb = mix(lampOff, diffuseColor.rgb, lampLit);
+    else if (passer.x * goldAt.x > 0.0 && goldAt.z > 3.2 && goldAt.y > 2.3 && goldAt.y < 2.9) {
+      // Head and shoulders against the light, in straight lines.
+      float x = abs(goldAt.x - 7.18 * passer.x - passer.y), y = goldAt.y - 2.405 - passer.z;
+      float body = step(y, 0.15) * step(x, 0.095) + step(y, 0.2) * step(x, 0.032);
+      float head = step(0.175, y) * step(y, 0.3) * step(x, 0.062);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.01, 0.02), min(1.0, body + head));
+    }`);
+  let count = 0, before = null, progress = null, target = 0, hurry = false, dark = 0;
+  const lamps = [];
+  // The flicker, as seconds and brightness.
+  const flicker = [[0.07, 0.55], [0.11, 0], [0.05, 0.8], [0.24, 0.05], [0.08, 0.7], [0.1, 0.25]];
+  function warming(age) {
+    for (const [time, bright] of flicker) if ((age -= time) < 0) return bright;
+    return Math.min(1, 0.6 + age * 0.5);
+  }
+  // Someone on duty: where they are going, and where they stop to look out.
+  let visit = null, wait = 12;
+  function pass(side) {
+    visit = {
+      side, way: Math.random() < 0.5 ? -1 : 1, age: 0,
+      stop: Math.random() < 0.65 ? Math.random() * 0.7 - 0.35 : null, rest: 2.5 + 3 * Math.random(),
+    };
+  }
+  return {
+    // A lamp's light, its glow and the pool below it are all told together.
+    begin: () => count++,
+    add(side, z, ...parts) {
+      const id = count - 1;
+      // From the far end toward the window, a little out of turn.
+      lamps[id] ??= { order: Math.min(0.97, Math.max(0, (z / 21) * 0.8 + 0.28 + 0.16 * Math.sin(id * 12.9))), lit: null };
+      for (const part of parts) part.userData.sway = [id, 1];
+    },
+    dusk(sun, day, night) {
+      dark = night;
+      target = Math.max(0, Math.min(1, (0.34 - sun) / 0.1));
+      uniforms.lampOff.value.set(0xb9b8ae).multiplyScalar(0.34 + 0.66 * day);
+    },
+    replay() {
+      progress = 0;
+      hurry = true;
+    },
+    operator: () => pass(1),
+    update(time) {
+      const dt = before === null ? 0 : Math.max(0, Math.min(0.1, time - before));
+      before = time;
+      const fresh = progress === null;
+      if (fresh) progress = target;
+      // About five minutes from the first to the last, or a few seconds if the
+      // clock has been moved.
+      const far = target - progress;
+      if (Math.abs(far) > 0.3) hurry = true;
+      if (Math.abs(far) < 0.001) hurry = false;
+      progress += Math.max(-1, Math.min(1, far * 1e4)) * Math.min(Math.abs(far), dt / (hurry ? 9 : 300));
+      lamps.forEach((lamp, i) => {
+        const on = progress > lamp.order;
+        if (on && lamp.lit === null) lamp.lit = fresh ? -99 : time;
+        if (!on) lamp.lit = null;
+        const goal = on ? warming(time - lamp.lit) : 0;
+        // They go off with a short fade.
+        levels[i] = on || fresh ? goal : Math.max(0, levels[i] - dt * 3);
+      });
+      wait -= dt;
+      if (wait < 0) {
+        if (!visit && dark > 0.35) pass(Math.random() < 0.5 ? -1 : 1);
+        wait = 45 + 75 * Math.random();
+      }
+      const { value } = uniforms.passer;
+      if (!visit) return void value.set(0, 0, 0);
+      visit.age += dt;
+      const { side, way, stop, rest, age } = visit, pace = 0.2, edge = 0.78;
+      const pause = stop === null ? 0 : Math.max(0, Math.min(rest, age - (stop * way + edge) / pace));
+      const x = -edge + (age - pause) * pace, walking = pause === 0 || pause === rest;
+      value.set(side, x * way, walking ? 0.012 * Math.abs(Math.sin(age * 4.4)) : 0);
+      if (x > edge) visit = null;
+    },
+  };
+}
+
 export function buildRiver({
   T,
   city,
@@ -277,6 +380,7 @@ export function buildRiver({
       const glow = mesh(bank, pavingLight, spill, side * (x + 0.5), 0.426, z);
       glow.rotation.x = -Math.PI / 2;
       glow.renderOrder = 1;
+      lamps.add(side, z, glow);
     }
   }
   // Lamp posts and trees that a dog can reach from either path.
@@ -337,6 +441,7 @@ export function buildRiver({
     box(banks, cap, side * 19.4, 0.45, -7.1, 24, 0.12, 0.45);
   }
   const pavingLight = new T.PlaneGeometry(1.32, 2.3);
+  const lamps = streetLamps(T, gold, [spill, halo]);
   // Wells Street: a pair of through trusses carry the L above the roadway.
   const railTop = 3.72;
   const flange = matte(0xb45a40);
@@ -501,12 +606,14 @@ export function buildRiver({
   function pool(parent, x, y, z, w, h) {
     const patch = mesh(parent, glowPlane, halo, x, y, z);
     patch.scale.set(w, h, 1);
+    return patch;
   }
   function lamp(bank, x, y, z) {
     box(bank, dark, x, y + 0.39, z, 0.063, 0.78, 0.063);
     box(bank, dark, x, y + 0.08, z, 0.126, 0.16, 0.126);
-    pool(bank, x, y + 0.817, z + 0.11, 0.81, 0.84);
-    box(bank, gold, x, y + 0.817, z, 0.135, 0.19, 0.135);
+    lamps.begin();
+    lamps.add(Math.sign(x), z, pool(bank, x, y + 0.817, z + 0.11, 0.81, 0.84),
+      box(bank, gold, x, y + 0.817, z, 0.135, 0.19, 0.135));
     box(bank, dark, x, y + 0.934, z, 0.186, 0.046, 0.186);
   }
   for (const side of [-1, 1]) {
@@ -526,6 +633,7 @@ export function buildRiver({
       const lightPool = mesh(bank, pavingLight, spill, side * 7.72, -0.224, z);
       lightPool.rotation.x = -Math.PI / 2;
       lightPool.renderOrder = 1;
+      lamps.add(side, z, lightPool);
       // Later scenery depends on these draws, so keep the sequence.
       for (let i = 0; i < 4; i++) {
         random();
@@ -673,7 +781,8 @@ export function buildRiver({
   const projection = new T.Matrix4();
   let streetGlow = 0;
   const outside = { season: 0, raining: false, wearGreen: false, racing: false, backward: false };
-  function light(glow, day, night, waterTint, snowing, season, raining, holiday, racing) {
+  function light(glow, day, night, waterTint, snowing, season, raining, holiday, racing, sun) {
+    lamps.dusk(sun, day, night);
     const wearGreen = holiday === "patrick";
     Object.assign(outside, { season, raining, wearGreen, racing, backward: holiday === "fools" });
     foliage.forEach((m, i) => m.color.set(seasons[season][i]));
@@ -708,7 +817,12 @@ export function buildRiver({
     railTop,
     light,
     walkDog: callDog,
+    lamps: lamps.replay,
+    operator: lamps.operator,
+    // How far out from the middle the open water goes on each side.
+    shore: (side) => banks.position.x + shores[side < 0 ? 0 : 1].bank.position.x + side * 5.9,
     walk(time) {
+      lamps.update(time);
       wind.shade(time);
       cross(time, streetGlow, view, outside);
       drive(time, streetGlow, outside);

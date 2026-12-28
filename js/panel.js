@@ -111,9 +111,15 @@ function build(cues, liveries) {
   });
   const moon = slider("Moon", 0.99, 0.01, (phase) => weather.ask({ phase }));
   const seasonKeys = seasons.map((name, season) =>
-    press(name, () => weather.ask({ season, mode: null })));
+    press(name, () => weather.ask({ season, mode: null, ice: null })));
   const skyKeys = Object.entries(skies).map(([name, mode]) =>
     press(name, () => weather.ask({ mode })));
+  // Ice needs the snow around it, so putting it out brings winter too.
+  const iceKey = press("River ice", () => {
+    const { frozen, snow } = weather.exterior;
+    weather.ask(frozen || snow ? { ice: !frozen } : { ice: true, season: 0, mode: null });
+  });
+  const cloudKey = press("New clouds", () => clouds.renew());
   const phases = ["New", "Waxing crescent", "First quarter", "Waxing gibbous",
     "Full", "Waning gibbous", "Last quarter", "Waning crescent"];
 
@@ -152,12 +158,15 @@ function build(cues, liveries) {
     el("fieldset", {}, el("legend", { textContent: title }), ...rows);
   const row = (...keys) => el("div", { className: "keys" }, ...keys);
   const body = el("div", { className: "body" },
-    set("Time and weather", time.row, row(...seasonKeys), row(...skyKeys), moon.row),
+    set("Time and weather", time.row, row(...seasonKeys), row(...skyKeys), moon.row, row(iceKey, cloudKey)),
     set("City", row(
       press("Gust of wind", run(cues.gust, "Here it comes")),
       press("Dog walker", run(cues.dog, "On the right-hand path")),
       press("Window washers", run(() => { daytime(); cues.washer(); }, "On a tall building")),
       press("Airplane", run(() => { night(); cues.plane(); }, "Coming in from the left")),
+      press("Street lamps", run(() => { dry(); setHour(weather.sunset - 0.2); cues.lamps(); },
+        "One by one, along the river")),
+      press("Bridge operator", run(() => { night(); cues.operator(); }, "In the right-hand bridge house")),
       press("Lights going out", run(() => { night(); setHour(2.09); cues.closing(); },
         "7 pm to 2 am in a minute")),
       press("Water taxi", hidden("river", "Leaving the bridge")),
@@ -173,6 +182,7 @@ function build(cues, liveries) {
     set("Desk", row(
       press("Pigeon", run(cues.pigeon), "Press again to shoo it"),
       press("Sparkle", run(cues.sparkle)),
+      press("Cold coffee", run(cues.coffee, "Tap the mug to top it up")),
       press("Coffee", () => document.querySelector(".coffee").click()),
       lampKey, soundKey, motionKey,
       ...[["Computer", "projects"], ["Notebook", "about"], ["Ventra card", "stats"]]
@@ -206,6 +216,7 @@ function build(cues, liveries) {
     seasonKeys.forEach((key, i) => (key.ariaPressed = i === season));
     skyKeys.forEach((key, i) => (key.ariaPressed = Object.values(skies)[i] === mode));
     special.value = holiday === "lanterns" ? "lunar" : holiday;
+    iceKey.ariaPressed = weather.exterior.frozen;
     lampKey.ariaPressed = lamp.ariaPressed;
     soundKey.ariaPressed = sound.ariaPressed;
     motionKey.ariaPressed = !document.body.classList.contains("paused");
@@ -222,7 +233,7 @@ function build(cues, liveries) {
     if (docked) {
       const w = Math.min(innerWidth - 2 * margin, 1180);
       panel.style.width = w + "px";
-      panel.style.height = Math.max(innerHeight * 0.25, 220) + "px";
+      panel.style.height = Math.max(innerHeight * 0.25, 250) + "px";
       x = (innerWidth - w) / 2;
       y = innerHeight - panel.offsetHeight - margin;
     }

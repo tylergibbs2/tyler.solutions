@@ -1,4 +1,4 @@
-import { buildRiver } from "./river.js?v=18";
+import { buildRiver } from "./river.js?v=19";
 import { buildClassics } from "./skyline.js?v=1";
 import { buildLights } from "./lights.js?v=1";
 import { buildNightlife, chance } from "./nightlife.js?v=1";
@@ -14,6 +14,7 @@ import { buildCat } from "./cat.js?v=4";
 import { buildFrog } from "./frog.js?v=3";
 import { buildPigeon } from "./pigeon.js?v=4";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
+import { buildIce } from "./ice.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=2";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
@@ -97,6 +98,8 @@ function tintedMaterial(source, outdoors) {
 // Break up flat outdoor surfaces, then whiten the upward ones in winter. This
 // works in the existing draws, using the baked position and normal.
 const snowCover = { value: 0 };
+// The shadows of clouds passing over: how far along they are, and how deep.
+const cloudShade = { value: new T.Vector3() };
 function dust(material) {
   const compile = material.onBeforeCompile;
   const key = "snow-" + material.customProgramCacheKey();
@@ -104,11 +107,12 @@ function dust(material) {
   material.onBeforeCompile = (shader, target) => {
     compile.call(material, shader, target);
     shader.uniforms.snowCover = snowCover;
+    shader.uniforms.cloudShade = cloudShade;
     shader.vertexShader = "varying vec3 snowAt; varying float snowUp;\n" +
       shader.vertexShader.replace("#include <begin_vertex>",
         "#include <begin_vertex>\nsnowAt = position; snowUp = normal.y;");
     shader.fragmentShader =
-      `uniform float snowCover; varying vec3 snowAt; varying float snowUp;
+      `uniform float snowCover; uniform vec3 cloudShade; varying vec3 snowAt; varying float snowUp;
       float speck(vec2 p) {
         return fract(sin(dot(floor(p), vec2(12.99, 78.23))) * 437.58);
       }
@@ -141,6 +145,7 @@ function dust(material) {
           mix(vec3(0.68, 0.76, 0.9), vec3(0.88, 0.92, 1.0), flake), settled);
         // A little sheen keeps the snow readable at night.
         totalEmissiveRadiance += settled * vec3(0.05, 0.062, 0.1);
+        diffuseColor.rgb *= 1.0 - cloudShade.z * smoothstep(0.5, 0.66, drift(snowAt.xz * 0.11 - cloudShade.xy));
         #include <alphatest_fragment>`);
   };
   return material;
@@ -1277,6 +1282,8 @@ const river = buildRiver({
 });
 cues.gust = wind.blow;
 cues.dog = river.walkDog;
+cues.lamps = river.lamps;
+cues.operator = river.operator;
 // CTA 5000-series cars. Paint the fluting, glazing and legends at the same
 // scale on each car, with separate geometry for the roof, trucks and cab.
 // Wheel centers sit 0.11 above the car origin with a radius of 0.13.
@@ -1670,7 +1677,8 @@ function updateLighting() {
   water.color.set(0xffdbcb).lerp(new T.Color(0xe5f4ff), day)
     .lerp(new T.Color(holiday === "patrick" ? 0x9ab89a : 0x727eac), night);
   river.light(glow, day, night, water.color, snow, season, rain, holiday,
-    holiday === "marathon" && hour >= 7 && night < 0.3);
+    holiday === "marathon" && hour >= 7 && night < 0.3, exterior.sun);
+  cloudShade.value.z = 0.17 * day * (1 - clouds);
   ledgeSnow.visible = trainSnow.visible = snow;
   snowCover.value = pane.uniforms.frost.value = snow ? 1 : 0;
   pane.uniforms.rain.value = rain ? 1 : 0;
@@ -2132,7 +2140,8 @@ cupInside.index.array.reverse();
 mesh(mug, cupInside, porcelain, 0, 0.462, 0);
 cyl(mug, dinerBlue, 0, 0.038, 0, 0.258, 0.23, 0.066, 8);
 for (const y of [0.12, 0.46, 0.49])
-  cyl(mug, dinerBlue, 0, y, 0, 0.264 + y * 0.035, 0.264 + y * 0.035, 0.014, 8);
+  // Open rings, since the coffee can sink below them.
+  mesh(mug, new T.CylinderGeometry(0.264 + y * 0.035, 0.264 + y * 0.035, 0.014, 8, 1, true), dinerBlue, 0, y, 0);
 mesh(
   mug,
   new T.TorusGeometry(0.275, 0.021, 4, 8),
@@ -2141,14 +2150,15 @@ mesh(
   0.566,
   0,
 ).rotation.x = Math.PI / 2;
-// Flat shapes in a few browns, sharing the mug's draw.
+// Flat shapes in a few browns. The surface sinks as the coffee goes down.
+const brew = group(mug);
 for (const [geometry, color, x, y, z] of [
   [new T.CircleGeometry(0.256, 8), 0x7a4522, 0, 0.5, 0],
   [new T.CircleGeometry(0.218, 8), 0x42200f, 0, 0.504, 0],
   [new T.RingGeometry(0.11, 0.155, 3, 1, 1.75, 1.15), 0x7d4a28, 0, 0.508, 0],
   [new T.CircleGeometry(0.024, 5), 0x9c6334, 0.1, 0.508, -0.09],
 ])
-  mesh(mug, geometry, color, x, y, z).rotation.x = -Math.PI / 2;
+  mesh(brew, geometry, color, x, y, z).rotation.x = -Math.PI / 2;
 mesh(mug, new T.TorusGeometry(0.159, 0.047, 4, 7), porcelain, 0.309, 0.32, 0);
 target(".coffee", group(mug, 0, 0.33, 0), 0.75, 0.67);
 const steam = Array.from({ length: 6 }, () =>
@@ -2497,6 +2507,7 @@ merge(journalPen);
 merge(journal, [journalPage]);
 merge(deskLamp);
 const lampParts = deskLamp.children.filter((o) => o.isMesh);
+merge(brew);
 merge(mug, steam);
 merge(room, [pass, mugShadow, glazing]);
 // Built after the merge, since the bird moves on its own.
@@ -2631,7 +2642,29 @@ function moonAt(far) {
 const launchShip = () => (ship ??= buildShip({ T, city, chance, moonAt }));
 cues.ship = () => launchShip().pass();
 let bounce = -1;
-coffee.addEventListener("coffeestart", () => (bounce = elapsed));
+// Coffee is hot for a few minutes and goes down over ten. A tap tops it up.
+let heat = 1, level = 1, pouring = false;
+coffee.addEventListener("coffeestart", () => {
+  bounce = elapsed;
+  pouring = true;
+});
+cues.coffee = () => {
+  heat = 0;
+  level = 0.12;
+  pouring = false;
+};
+function cool(dt) {
+  if (pouring) {
+    level = Math.min(1, level + dt * 1.1);
+    heat = Math.min(1, heat + dt * 1.6);
+    pouring = level < 1 || heat < 1;
+  } else {
+    heat = Math.max(0, heat - dt / 240);
+    level = Math.max(0.12, level - dt / 680);
+  }
+  brew.position.y = -0.115 * (1 - level);
+  brew.scale.x = brew.scale.z = 1 - 0.025 * (1 - level);
+}
 const outside = document.querySelector("#outside"),
   ctx = outside.getContext("2d");
 // Each reading view is aligned to the actual surface, including its local tilt.
@@ -3381,7 +3414,7 @@ function fly(now) {
       innerWidth,
       innerHeight,
     );
-    document.querySelector("#sky").style.transform = outside.style.transform =
+    document.querySelector("#sky").style.transform = clouds.layer.style.transform = outside.style.transform =
       shift ? "translateY(" + -shift * 100 + "%)" : "";
   }
   const zoom = to.portraitCard ? smooth(t, 0.03, 1) : f;
@@ -3730,10 +3763,14 @@ function frame(now) {
   mugShadow.material.opacity = 1 - 0.55 * lift;
   mug.position.y = 1 + lift * 0.09;
   mug.rotation.z = 0.07 * lift;
+  cool(paused ? 0 : dt);
+  // Less steam as it cools, and lower, until there is none.
+  const vapor = smooth(heat, 0.05, 0.75);
   for (let i = 0; i < steam.length; i++) {
+    steam[i].visible = vapor > 0.02;
     const p = (elapsed * 0.48 + i / 6) % 1;
-    steam[i].position.set(0.095 * Math.sin(8 * p + i), 0.62 + p * 0.62, 0);
-    steam[i].material.opacity = 0.19 * Math.sin(p * Math.PI);
+    steam[i].position.set(0.095 * Math.sin(8 * p + i), 0.62 + p * (0.25 + 0.37 * vapor), 0);
+    steam[i].material.opacity = 0.19 * vapor * Math.sin(p * Math.PI);
   }
   // A train every 20 seconds, taking 12 to cross, in alternating directions.
   let timetable = elapsed + 2 + headStart;
@@ -3776,6 +3813,12 @@ function frame(now) {
     );
   renderer.clear();
   if (exterior) {
+    if (!paused) {
+      clouds.drift(dt);
+      cloudShade.value.x = (cloudShade.value.x + dt * 0.028) % 512;
+      cloudShade.value.y = (cloudShade.value.y + dt * 0.009) % 512;
+    }
+    ice.update(elapsed, dt, paused, weather.exterior.frozen, taxi.visible ? taxi.position.z : null);
     nightlife.update(dt, paused, weather.exterior, coveredSides);
     // Down the open water between the monitor and the lamp.
     prank?.duck.update(paused ? 0 : dt, elapsed,
@@ -3823,7 +3866,7 @@ function frame(now) {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=8").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=10").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();
@@ -3888,21 +3931,23 @@ for (let z = -18.5; z < 22.5;) {
 }
 const taxiTime = (trip.length - 1) * taxiStep;
 const taxiStill = trip.findIndex((z) => z > 6) * taxiStep;
+// Where the taxi keeps to across the river, at a distance along it.
+function laneAt(z) {
+  const p = (z + 5) / 27;
+  // Work down the channel in easy curves, toward the gap beside the monitor.
+  const weave = 0.62 * Math.sin(z * 0.34 + 0.6) * smooth(z, -6, 3);
+  return home.aspect < 1.05
+    ? home.aspect * (3.5 + p - 3 * p ** 2) + 0.5 * weave
+    : -0.65 + 6 * p - 2 * p ** 2 + weave;
+}
+const ice = buildIce({ T, city, gather, clip: aboveDeck, path: laneAt, shore: river.shore, chance });
 // Where the boat is, and which way it points, at any moment of the trip.
 function taxiAt(age) {
   const at = Math.max(0, Math.min(trip.length - 1.001, age / taxiStep));
   const from = trip[Math.floor(at)];
   const z = from + (trip[Math.floor(at) + 1] - from) * (at % 1);
-  const across = (z) => {
-    const p = (z + 5) / 27;
-    // Work down the channel in easy curves, toward the gap beside the monitor.
-    const weave = 0.62 * Math.sin(z * 0.34 + 0.6) * smooth(z, -6, 3);
-    return home.aspect < 1.05
-      ? home.aspect * (3.5 + p - 3 * p ** 2) + 0.5 * weave
-      : -0.65 + 6 * p - 2 * p ** 2 + weave;
-  };
-  const x = across(z);
-  return { x, z, heading: Math.atan2(across(z + 0.4) - across(z - 0.4), 0.8) };
+  const x = laneAt(z);
+  return { x, z, heading: Math.atan2(laneAt(z + 0.4) - laneAt(z - 0.4), 0.8) };
 }
 function updateTaxi(age) {
   const { x, z, heading } = taxiAt(age);
