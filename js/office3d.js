@@ -541,6 +541,64 @@ function packTower(walls) {
   };
 }
 
+// Tower lights climb from behind the bridge to the roof, then set off the
+// beacons. They fall back the same way before the effect ends.
+const climb = (time) => Math.min(1.5 + time * 6.5, (9 - time) * 9);
+function redGlow(stops) {
+  const material = texture(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
+  material.map.magFilter = T.LinearFilter;
+  return Object.assign(material, {
+    transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending,
+  });
+}
+function beacons(g, xs, y, height) {
+  const tip = basic(0xff433f);
+  const idle = tip.color.clone(),
+    low = new T.Color(0x8a1a1c),
+    hot = new T.Color(0xff9a86);
+  // The masts and the light close around each tip pulse together.
+  const flare = group(g);
+  const halo = redGlow([
+    [0, "#ffb8a4"], [0.12, "#ff5a48d0"], [0.32, "#ff2a2470"], [0.65, "#ff141420"], [1, "#ff000000"],
+  ]);
+  const redMast = new T.MeshBasicMaterial({
+    color: 0xff2620, transparent: true, depthWrite: false, fog: false,
+  });
+  for (const x of xs) {
+    box(g, tip, x, y + 1.99, 0, 0.14, 0.14, 0.14);
+    box(flare, redMast, x, y + 1, 0, 0.075, 1.94, 0.075);
+    panel(flare, halo, x, y + 1.99, 0.12, 1.5, 1.5);
+  }
+  merge(flare);
+  // A wider wave spreads over the roof and sky as each flash fades.
+  const wave = panel(g, redGlow([
+    [0, "#ff3a2ca0"], [0.35, "#ff241e66"], [0.7, "#ff141422"], [1, "#ff000000"],
+  ]), (xs[0] + xs[1]) / 2, y + 1.7, 1.5, 1, 1);
+  const start = (height - 1.5) / 6.5;
+  function update(time) {
+    const on = time > start && time < 8.3;
+    flare.visible = wave.visible = on;
+    if (!on) {
+      tip.color.copy(idle);
+      return;
+    }
+    // A quick rise and slow fall, a little under once a second.
+    const beat = ((time - start) % 1.15) / 1.15;
+    const pulse = (beat < 0.12 ? beat / 0.12 : ((1 - beat) / 0.88) ** 1.5) *
+      Math.min(1, (8.3 - time) / 0.5);
+    tip.color.copy(low).lerp(hot, pulse);
+    halo.opacity = 0.8 * pulse;
+    redMast.opacity = 0.1 + 0.55 * pulse;
+    wave.material.opacity = 0.32 * pulse;
+    wave.scale.setScalar(2.6 + 3.4 * Math.sqrt(beat));
+  }
+  return { update, wave };
+}
 function tower(key, x, levels) {
   const walls = [];
   const lights = [];
@@ -559,8 +617,8 @@ function tower(key, x, levels) {
       ctx = lit.getContext("2d"),
       base = ctx.getImageData(0, 0, lit.width, lit.height);
     const pattern = Array.from({ length: rows * cols }, () => random());
-    // Sweep down from the visible roof, leaving the geometry untouched.
-    const depth = height - y - h;
+    // Sweep up from the street, leaving the geometry untouched.
+    const floor = y;
     let previous = -1;
     lights.push((time) => {
       if (time >= 0 && time < 9) wall.emissiveIntensity = 1.4;
@@ -571,15 +629,13 @@ function tower(key, x, levels) {
           rows,
           time < 0
             ? 0
-            : Math.ceil(
-                ((Math.min(1 + time * 8, (9 - time) * 9) - depth) * rows) / h,
-              ),
+            : Math.ceil(((climb(time) - floor) * rows) / h),
         ),
       );
       if (count === previous) return;
       previous = count;
       ctx.putImageData(base, 0, 0);
-      for (let j = 0; j < count * cols; j++) {
+      for (let j = (rows - count) * cols; j < rows * cols; j++) {
         if (pattern[j] < 0.19) continue;
         ctx.fillStyle = pattern[j] < 0.51 ? "#ffab3c" : "#fff3b8";
         ctx.fillRect((j % cols) * 8 + 1, Math.floor(j / cols) * 10 + 2, 5, 5);
@@ -589,17 +645,13 @@ function tower(key, x, levels) {
     });
     y += h;
   }
-  for (const side of [-1, 1]) {
-    const x = side * 0.51 + (willis ? -0.1 : 0);
+  const masts = [-0.51, 0.51].map((x) => x + (willis ? -0.1 : 0));
+  for (const x of masts) {
     box(g, trim, x, y + 0.46, 0, 0.13, 0.92, 0.13);
     box(g, mast, x, y + 1, 0, 0.056, 1.94, 0.056);
-    const tip = box(g, basic(0xff433f), x, y + 1.99, 0, 0.105, 0.105, 0.1);
-    lights.push((time) =>
-      tip.material.color.set(
-        time > 0 && time < 9 && Math.sin(time * 5) > 0 ? 0xffe0a5 : 0xff433f,
-      ),
-    );
   }
+  const beacon = beacons(g, masts, y, height);
+  lights.push(beacon.update);
   target(
     "[data-effect=" + key + "]",
     group(g, 0, y * 0.67, 0),
@@ -608,7 +660,7 @@ function tower(key, x, levels) {
     true,
   );
   packTower(walls);
-  merge(g);
+  merge(g, [beacon.wave]);
   return lights;
 }
 const towers = {
@@ -2540,7 +2592,7 @@ function frame(now) {
 const towerEntries = Object.entries(towers);
 function drawExterior(paused) {
   for (const [key, parts] of towerEntries) {
-    const age = active.has(key) ? (paused ? 4 : elapsed - active.get(key)) : -1;
+    const age = active.has(key) ? (paused ? 4.1 : elapsed - active.get(key)) : -1;
     for (const update of parts) update(age);
     if (age >= 9) active.delete(key);
   }
