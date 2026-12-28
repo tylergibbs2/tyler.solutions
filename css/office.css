@@ -829,17 +829,21 @@ dialog[data-view="stats"] {
 .ready #about .photos {
   --photo: min(25cqw, 31cqh);
   position: relative;
-  flex: none;
+  /* Fit both prints in the space left by the handwriting. */
+  container-type: size;
+  flex: 0 1 auto;
+  min-height: 0;
   align-self: center;
   width: calc(var(--photo) * 1.8);
   height: calc(var(--photo) * 1.5);
-  margin: auto 0 2cqh;
+  margin: 1.5cqh 0 2cqh;
 }
 /* The second lies over a corner of the first. */
 .ready #about .photo {
   position: absolute;
-  width: var(--photo);
-  height: calc(var(--photo) * 1.18);
+  width: min(55.56cqw, 66.67cqh);
+  height: auto;
+  aspect-ratio: 512 / 604;
 }
 .ready #about .photo:last-child {
   right: 0;
@@ -870,6 +874,7 @@ dialog[data-view="stats"] {
 }
 .ready #about p {
   margin: 0;
+  text-wrap: pretty;
 }
 .ready #about button {
   display: block;

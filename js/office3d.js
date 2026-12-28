@@ -2011,9 +2011,8 @@ function lightScreen(c) {
   c.fillStyle = g;
   c.fillRect(0, 0, 768, 468);
 }
-function writeScreen(c, note, command, scroll) {
+function writeScreen(c, note) {
   c.save();
-  c.translate(0, -scroll);
   c.fillStyle = "#fff5ca";
   c.shadowColor = "#49efee";
   c.shadowBlur = 7;
@@ -2034,18 +2033,12 @@ function writeScreen(c, note, command, scroll) {
   c.shadowBlur = 0;
   c.fillStyle = "#90fcdc";
   c.font = "bold 43px monospace";
-  const prompt = "> " + (command || "projects/");
+  const prompt = "> projects/";
   const promptX = 47;
   c.fillText(prompt, promptX, 344);
   const cursorX = promptX + c.measureText(prompt).width + 5;
-  if (command) {
-    c.fillStyle = "#f7f3d4";
-    c.fillRect(cursorX, 312, 21, 37);
-  } else {
-    // Align the blinking mesh's left edge with the typed command cursor.
-    cursor.position.x = (cursorX / c.canvas.width - 0.5) * crt.geometry.parameters.width
-      + cursor.geometry.parameters.width / 2;
-  }
+  cursor.position.x = (cursorX / c.canvas.width - 0.5) * crt.geometry.parameters.width
+    + cursor.geometry.parameters.width / 2;
   c.restore();
   c.fillStyle = "#0002";
   for (let j = 0; j < 468; j += 5) c.fillRect(0, j, 768, 2);
@@ -2054,30 +2047,27 @@ function writeScreen(c, note, command, scroll) {
 // painted once and laid under and over it.
 const layers = [0, 1].map(() => Object.assign(document.createElement("canvas"), { width: 768, height: 468 }));
 let written = null;
-function runScreen(note) {
+let promptOpacity = 1;
+function displayScreen(note = "") {
+  screen.map.magFilter = backdrop ? T.LinearFilter : T.NearestFilter;
   const [under, over] = layers.map((layer) => layer.getContext("2d"));
   if (written === null) lightScreen(under);
   if (written !== note) {
     over.clearRect(0, 0, 768, 468);
-    writeScreen(over, note, "", 0);
+    writeScreen(over, note);
     written = note;
   }
   const c = screen.map.image.getContext("2d");
   c.drawImage(layers[0], 0, 0);
-  c.save();
-  backdrop(c, elapsed);
-  c.restore();
-  c.drawImage(layers[1], 0, 0);
-}
-function displayScreen(note = "", command = "", scroll = 0) {
-  // Smooth the letters while they move, and keep them crisp otherwise.
-  screen.map.magFilter = backdrop ? T.LinearFilter : T.NearestFilter;
-  if (backdrop && !command && !scroll) runScreen(note);
-  else {
-    const c = screen.map.image.getContext("2d");
-    lightScreen(c);
-    writeScreen(c, note, command, scroll);
+  if (backdrop) {
+    c.save();
+    backdrop(c, elapsed);
+    c.restore();
   }
+  c.save();
+  c.globalAlpha = promptOpacity;
+  c.drawImage(layers[1], 0, 0);
+  c.restore();
   screen.map.needsUpdate = true;
 }
 const monitorGlow = new T.PointLight(0x64deff, 0.4, 2.7);
@@ -2734,30 +2724,19 @@ const surfaces = { projects: crt, about: journalPage, stats: ventra };
 // Each action is driven by a single reversible playhead. Its first frame is
 // the same surface seen from the desk, with no material swap at arrival.
 const smooth = T.MathUtils.smoothstep;
-const actionDuration = { projects: 1120, about: 1120, stats: 1280 };
-const projectRows = [...dialog.querySelectorAll("#projects li")];
-let lastCommand = "";
+const actionDuration = { projects: 820, about: 1120, stats: 1280 };
+// Keep the prompt intact on approach, then open the desktop from its line.
+const desktopStart = 0.52;
 function terminal(t) {
-  const command = "open projects";
-  const typed =
-    t < 0.14
-      ? "projects/".slice(0, Math.ceil(9 * (1 - t / 0.14)))
-      : command.slice(0, Math.floor(smooth(t, 0.14, 0.47) * command.length)) ||
-        " ";
-  const scroll = Math.round(smooth(t, 0.49, 0.69) * 468);
-  const key = t === 0 ? "idle" : typed + scroll;
-  if (key !== lastCommand) {
-    lastCommand = key;
-    displayScreen(screen.name, t === 0 ? "" : typed, scroll);
+  const opacity = 1 - smooth(t, 0.36, desktopStart);
+  if (opacity !== promptOpacity) {
+    promptOpacity = opacity;
+    displayScreen(screen.name);
   }
-  dialog.style.visibility = t >= 0.69 ? "visible" : "hidden";
-  // The desktop opens out from a line across the middle of the tube.
-  const shut = 50 * (1 - smooth(t, 0.69, 0.82));
-  dialog.style.clipPath = shut ? "inset(" + shut + "% 0)" : "";
-  const lines = Math.floor(smooth(t, 0.8, 1) * (projectRows.length + 1));
-  projectRows.forEach(
-    (row, i) => (row.style.visibility = i < lines ? "" : "hidden"),
-  );
+  const open = smooth(t, desktopStart, 0.92);
+  dialog.style.visibility = open ? "visible" : "hidden";
+  const shut = 1 - open;
+  dialog.style.clipPath = shut ? "inset(" + 70 * shut + "% 0 " + 30 * shut + "%)" : "";
 }
 
 // A ruled sheet pivots on the spine. Integrating the tangent of each strip
@@ -3456,9 +3435,9 @@ function standBack(id, to, f, progress) {
   // Give the card room to turn over without leaving the frame.
   if (id === "stats") return 1 + 0.6 * smooth(progress, 0, 0.36) * (1 - smooth(progress, 0.46, 0.98));
   const fit = Math.max(1, to.pageWidth / (innerWidth * 0.91));
-  // Leave room for the name and command until they scroll off the CRT.
+  // Keep the name and prompt in frame until they fade out.
   // Then move closer as the desktop opens to its full reading size.
-  if (id === "projects") return fit ** (f * (1 - smooth(progress, 0.69, 1)));
+  if (id === "projects") return fit ** (f * (1 - smooth(progress, desktopStart, 1)));
   return fit ** (f * (1 - smooth(progress, 0.48, 1)));
 }
 // Point the way back at the desk, for a flight that began somewhere else.
