@@ -9,12 +9,57 @@ function inspect(id) {
   }
   document.dispatchEvent(new CustomEvent("inspect", { detail: id }));
 }
+// The address names the open view, so Back returns to the desk and a link
+// can point at a section. Moving between views reuses one history entry.
+const views = [...dialog.querySelectorAll("section")].map(({ id }) => id);
+const route = () => views.find((id) => location.hash === "#" + id) || "";
+let closing = false,
+  returning = false;
 function navigate(id) {
+  const method = route() ? "replaceState" : "pushState";
+  const state = route() ? history.state : { fromDesk: true };
+  history[method](state, "", "#" + id);
+  show(id);
+}
+function dismiss() {
+  if (returning || !route()) return;
+  if (history.state?.fromDesk) {
+    returning = true;
+    history.back();
+  } else {
+    history.replaceState(null, "", location.pathname + location.search);
+    hide();
+  }
+}
+addEventListener("popstate", () => {
+  returning = false;
+  if (route()) show(route());
+  else hide();
+});
+dialog.addEventListener("close", () => {
+  // The event is queued, so it can arrive after the next view has opened.
+  if (dialog.open) return;
+  const expected = closing;
+  closing = false;
+  if (!route()) return;
+  // Either another view is waiting, or the browser closed this one itself.
+  if (expected) show(route());
+  else dismiss();
+});
+// Open a linked view once the room is up, or as a plain page without it.
+document.addEventListener("sceneready", () => {
+  if (dialog.open) inspect(dialog.dataset.view);
+  else if (route()) show(route());
+});
+setTimeout(() => {
+  if (route() && !document.body.classList.contains("ready")) show(route());
+}, 8000);
+function show(id) {
   if (dialog.open && document.body.classList.contains("ready")) {
-    dialog.addEventListener("close", () => navigate(id), { once: true });
-    dismiss();
+    if (closing || dialog.dataset.view !== id) hide();
     return;
   }
+  closing = false;
   dialog.dataset.view = id;
   for (const section of dialog.querySelectorAll("section"))
     section.hidden = section.id !== id;
@@ -24,8 +69,9 @@ function navigate(id) {
   closeButton.focus({ preventScroll: true });
   inspect(id);
 }
-function dismiss() {
-  if (dialog.open) inspect("");
+function hide() {
+  closing = dialog.open;
+  inspect("");
 }
 document
   .querySelectorAll("[data-open]")

@@ -111,6 +111,10 @@ export function buildRiver({
   const gusset = new T.ExtrudeGeometry(plate, {
     depth: 0.14, bevelEnabled: false, curveSegments: 5,
   });
+  // Settled snow is hidden outside winter, so it stays out of the merges.
+  const snow = matte(0xf1f5ff);
+  snow.emissive.set(0x9aa6cf);
+  const drifts = [];
   // Keep the wear fixed as the leaves lift, independent of the scene RNG.
   const girderPaint = [];
   let seed = 37;
@@ -225,6 +229,7 @@ export function buildRiver({
     // The guardrail sits outside the trusses, with its own posts and balusters.
     box(g, flange, center, 2.08, 1.74, length, 0.049, 0.063);
     box(g, red, center, 1.81, 1.74, length, 0.055, 0.07);
+    drifts.push(box(g, snow, center, 2.132, 1.74, length, 0.056, 0.115));
     for (let x = 0.04; x < length; x += 0.14)
       box(g, red, x, 1.94, 1.74, 0.031, 0.26, 0.042);
     for (let i = 0; i < bays * 2; i++) {
@@ -348,7 +353,7 @@ export function buildRiver({
     const approach = group(bank, side * 6.5, 0, 0);
     approach.scale.x = side;
     deck(approach, 55, false);
-    merge(leaf);
+    merge(leaf, drifts);
     shores.push({ side, bank, leaf, walk: pedestrians(T, bank, side) });
   }
   const ripples = [0xd09852, 0xe3a777, 0x9d5535, 0x9d5755, 0x396489].map(basic);
@@ -374,7 +379,7 @@ export function buildRiver({
   // outward once, so narrower views can submit a shorter index range.
   const ranges = [];
   for (const { bank, side } of shores) {
-    merge(bank);
+    merge(bank, drifts);
     for (const part of bank.children) {
       if (!part.isMesh || part.isInstancedMesh || part.material.transparent) continue;
       const geometry = part.geometry;
@@ -411,7 +416,9 @@ export function buildRiver({
   const view = new T.Frustum();
   const projection = new T.Matrix4();
   let streetGlow = 0;
-  function light(glow, day, night, waterTint) {
+  function light(glow, day, night, waterTint, snowing) {
+    for (const drift of drifts) drift.visible = snowing;
+    snow.emissiveIntensity = 0.1 + 0.55 * glow;
     streetGlow = glow;
     archShade.color.set(0x141729).multiply(waterTint);
     red.emissiveIntensity = 0.075 + 0.26 * glow;

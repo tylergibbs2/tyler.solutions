@@ -3,9 +3,12 @@
 const weather = (() => {
   const surface = document.querySelector("#sky");
   const sky = surface.getContext("2d");
-  let season, night, mode, day, hour, skyX;
+  let season, night, mode, day, hour, skyX, moonlight;
   const clamp = (n) => Math.max(0, Math.min(1, n));
   let darkness = 0;
+  // Fraction of the lunar cycle since a known new moon: 0 is new, 0.5 full.
+  const lunarPhase = (date) =>
+    ((date - Date.UTC(2000, 0, 6, 18, 14)) / 86400000 / 29.530588853) % 1;
   const daylightFor = (month) =>
     6 + 1.45 * Math.cos(((month - 5) * Math.PI) / 6);
   function update() {
@@ -66,13 +69,17 @@ const weather = (() => {
       y = h * (night > 0.5 ? 0.177 : 0.228 - 0.12 * clamp(sun / daylight)),
       r = Math.min(w, h) * 0.044;
     skyX = x / w;
+    const phase = lunarPhase(now);
+    moonlight = (1 - Math.cos(2 * Math.PI * phase)) / 2;
     sky.save();
+    if (night > 0.5) sky.globalAlpha = 0.2 + 0.8 * moonlight;
     const halo = sky.createRadialGradient(x, y, r * 0.6, x, y, r * 5);
     halo.addColorStop(0, night > 0.5 ? "#c8dcff55" : "#fff4bba8");
     halo.addColorStop(0.35, night > 0.5 ? "#b0c7ff14" : "#ffc96b38");
     halo.addColorStop(1, "#ffffff00");
     sky.fillStyle = halo;
     sky.fillRect(0, 0, w, h);
+    sky.globalAlpha = 1;
     sky.translate(x, y);
     sky.scale(r, r);
     function facet(color, points) {
@@ -87,6 +94,19 @@ const weather = (() => {
       Math.sin((i * Math.PI) / 7),
     ]);
     if (night > 0.5) {
+      // Leave the unlit side faintly visible, then clip the facets to the
+      // lit side. It grows from the right and shrinks toward the left.
+      facet("#b4b8da1c", rim);
+      const waxing = phase < 0.5 ? 1 : -1;
+      const edge = Math.cos(2 * Math.PI * phase);
+      sky.beginPath();
+      sky.moveTo(waxing * 1.1, -1.1);
+      for (let i = 0; i <= 10; i++) {
+        const a = (i / 10 - 0.5) * Math.PI;
+        sky.lineTo(waxing * edge * 1.03 * Math.cos(a), 1.03 * Math.sin(a));
+      }
+      sky.lineTo(waxing * 1.1, 1.1);
+      sky.clip();
       facet("#b4b8da", rim);
       facet("#e3e0eb", [...rim.slice(3), rim[0], [0.78, 0.18], [0.48, 0.55]]);
       facet("#fcf1cd", [
@@ -266,6 +286,8 @@ const weather = (() => {
         night,
         hour,
         skyX,
+        moonlight,
+        snow: mode === "Snow",
         clouds: mode === "Rain" ? 0.85 : mode === "Snow" ? 0.62 : 0,
       };
     },

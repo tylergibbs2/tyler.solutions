@@ -151,6 +151,72 @@ canvas {
 .spot {
   transform: translate(-50%, -50%);
 }
+/* A glint marks each object not yet opened. The script varies each one. */
+.sparkle:before,
+.sparkle:after {
+  content: "";
+  position: absolute;
+  left: var(--x, 80%);
+  top: var(--y, 20%);
+  width: var(--size, 18px);
+  height: var(--size, 18px);
+  background: #fffbe2;
+  clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
+  translate: -50% -50%;
+  pointer-events: none;
+  opacity: 0;
+}
+.sparkle:after {
+  left: calc(var(--x, 80%) + var(--dx, 12px));
+  top: calc(var(--y, 20%) + var(--dy, 10px));
+  scale: var(--echo, 0.5);
+  background: #ffe39a;
+}
+.glint:before,
+.glint:after {
+  animation: glint var(--time, 0.9s) both;
+}
+.glint:after {
+  animation-delay: 0.2s;
+}
+/* Leave a still glint when motion is off. */
+.paused .sparkle:before,
+.paused .sparkle:after {
+  animation: none;
+}
+.paused .sparkle:before {
+  opacity: 0.8;
+}
+/* The object already responds, so it needs no marker. */
+.sparkle:focus-visible:before,
+.sparkle:focus-visible:after {
+  visibility: hidden;
+}
+@media (hover: hover) {
+  .sparkle:hover:before,
+  .sparkle:hover:after {
+    visibility: hidden;
+  }
+}
+@keyframes glint {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(calc(-1 * var(--turn, 30deg)));
+  }
+  28%,
+  66% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  47% {
+    opacity: 0.75;
+    transform: scale(0.65) rotate(calc(0.3 * var(--turn, 30deg)));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0) rotate(var(--turn, 30deg));
+  }
+}
 body:not(.ready) :is(.spot, .secret) {
   display: none;
 }

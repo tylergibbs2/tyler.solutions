@@ -1,4 +1,4 @@
-import { buildRiver } from "./river.js?v=8";
+import { buildRiver } from "./river.js?v=9";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
@@ -654,9 +654,10 @@ const water = texture(1024, 512, (c) => {
 // animation moves the glints with the current without another render pass.
 const riverPaint = water.map.image.getContext("2d");
 const baseRiver = riverPaint.getImageData(0, 0, 1024, 512);
-function reflectSky({ skyX, day, night, clouds }) {
+function reflectSky({ skyX, day, night, clouds, moonlight }) {
   riverPaint.putImageData(baseRiver, 0, 0);
   const tint = night > 0.5 ? "#c3dbff" : day > 0.5 ? "#fff9e0" : "#ffb45b";
+  const shine = night > 0.5 ? 0.2 + 0.8 * moonlight : 1;
   const slope = (skyX - 0.5) * 0.85 * innerWidth / innerHeight;
   const scale = cityScale();
   let state = 719;
@@ -667,7 +668,7 @@ function reflectSky({ skyX, day, night, clouds }) {
     const z = 1.2 + rand() * 17;
     const dx = (rand() + rand() - 1) * (1.9 + z * 0.055);
     const x = slope * (27 / scale - z) + dx;
-    riverPaint.globalAlpha = (1 - clouds) * Math.min(1, (z - 1.2) / 3) *
+    riverPaint.globalAlpha = shine * (1 - clouds) * Math.min(1, (z - 1.2) / 3) *
       (0.1 + rand() * 0.54) / (1 + dx * dx * 2);
     riverPaint.fillRect(512 + x * 1024 / 60, (z + 9) * 16, 1 + rand() * 8, 1.5);
   }
@@ -953,6 +954,70 @@ for (let j = 0; j < 6; j++) {
     }
   }
 }
+// Reflect the lit windows in the channel. The window map travels with the
+// train while the ripples that break it up stay with the water. The banks
+// are taller than this plane, so they trim its ends.
+let trainGlow = 0;
+const trainLength = (5 * carPitch + 5.6) * trainScale;
+const reflectionWidth = 20;
+const trainReflection = (() => {
+  const windows = texture(1024, 32, (c) => {
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, 1024, 32);
+    const pitch = (carPitch * trainScale * 1024) / trainLength;
+    // Moving water blurs each car's windows into a single warm band.
+    for (let j = 0; j < 6; j++) {
+      const band = c.createLinearGradient(j * pitch, 0, (j + 1) * pitch, 0);
+      band.addColorStop(0.03, "#000");
+      band.addColorStop(0.22, "#ff9a42");
+      band.addColorStop(0.78, "#ff9a42");
+      band.addColorStop(0.97, "#000");
+      c.fillStyle = band;
+      c.fillRect(j * pitch, 0, pitch, 32);
+    }
+    const fade = c.createLinearGradient(0, 0, 0, 32);
+    fade.addColorStop(0, "#000");
+    fade.addColorStop(0.3, "#0000");
+    fade.addColorStop(1, "#000");
+    c.fillStyle = fade;
+    c.fillRect(0, 0, 1024, 32);
+  });
+  const ripples = document.createElement("canvas");
+  ripples.width = 512;
+  ripples.height = 128;
+  const c = ripples.getContext("2d");
+  c.fillStyle = "#000";
+  c.fillRect(0, 0, 512, 128);
+  // Use a separate sequence so the rest of the city keeps its layout.
+  let state = 91;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 1000; i++) {
+    const tone = Math.round(90 + rand() * 165);
+    c.fillStyle = "rgb(" + [tone, tone, tone] + ")";
+    c.fillRect(rand() * 512, Math.floor(rand() * 128), 5 + rand() * 20, 1);
+  }
+  windows.alphaMap = new T.CanvasTexture(ripples);
+  windows.alphaMap.wrapS = windows.alphaMap.wrapT = T.RepeatWrapping;
+  windows.alphaMap.magFilter = T.NearestFilter;
+  windows.map.repeat.x = reflectionWidth / trainLength;
+  Object.assign(windows, {
+    transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending,
+  });
+  const o = panel(group(city), windows, 0, -1.135, 6.2, reflectionWidth, 7);
+  o.rotation.x = -Math.PI / 2;
+  o.renderOrder = -1;
+  return o;
+})();
+function reflectTrain(direction) {
+  trainReflection.visible = train.visible && trainGlow > 0.02;
+  if (!trainReflection.visible) return;
+  const nose = 2.8 * trainScale;
+  const left = train.position.x - (direction === 1 ? trainLength - nose : nose);
+  const { map, alphaMap } = trainReflection.material;
+  map.offset.x = (-reflectionWidth / 2 - left) / trainLength;
+  alphaMap.offset.set(0.004 * Math.sin(elapsed * 1.3), elapsed * 0.012);
+  trainReflection.material.opacity = trainGlow;
+}
 // Two instanced layers beyond the original blocks. Keep the central sky open.
 const officeSeed = seed;
 [-46, -62].forEach((z, layer) => {
@@ -979,7 +1044,7 @@ seed = officeSeed;
 
 function updateLighting() {
   const exterior = weather.exterior;
-  const { season, day, night, hour, clouds } = exterior;
+  const { season, day, night, hour, clouds, snow } = exterior;
   river.frame(innerWidth / innerHeight);
   reflectSky(exterior);
   const dusk = 1 - day - night;
@@ -1016,7 +1081,9 @@ function updateLighting() {
   skyline.fog.far = cityCam.position.z + scale * (78 - 13 * clouds - 6 * dusk);
   water.color.set(0xffdbcb).lerp(new T.Color(0xe5f4ff), day)
     .lerp(new T.Color(0x727eac), night);
-  river.light(glow, day, night, water.color);
+  river.light(glow, day, night, water.color, snow);
+  ledgeSnow.visible = snow;
+  trainGlow = night + 0.45 * dusk;
   ambient.color.set(0xffe3d0).lerp(diffuse, 0.52 + 0.38 * night);
   ambient.groundColor.set(0xad7770).lerp(new T.Color(0x705471), night);
   ambient.intensity = 2.36 - 0.24 * day - 0.78 * night + 0.3 * clouds * day;
@@ -1043,6 +1110,14 @@ for (let x of [-5.8, 5.8]) {
 }
 box(windowFrame, black, 0, 1.29, -1.75, 22, 0.13, 0.34);
 box(windowFrame, wood, 0, 1.18, -1.55, 22, 0.16, 0.7);
+// Snow gathers on the outer half of the frame, a little unevenly.
+const ledgeSnow = group(windowFrame);
+const settled = new T.MeshLambertMaterial({ color: 0xf1f5ff });
+for (let i = 0; i < 40; i++) {
+  const h = 0.034 + 0.012 * Math.sin(i * 1.7) + 0.009 * Math.sin(i * 0.6);
+  box(ledgeSnow, settled, (i - 19.5) * 0.55, 1.355 + h / 2, -1.85, 0.55, h, 0.13);
+}
+merge(ledgeSnow);
 // Solid backing under the seams and behind the sill, including grazing views.
 box(room, 0x351b1b, 0, 0.78, 3.5, 22, 0.4, 10.7);
 box(room, 0x371d1b, 0, 0.93, -1.53, 22, 0.45, 0.52);
@@ -1393,7 +1468,8 @@ new FontFace("Notebook", "url(fonts/caveat.ttf)").load().then((font) => {
   paper.map.needsUpdate = true;
   requestDraw();
 });
-const journalPen = group(journal, 0.605, 0.144, 0.015);
+const penNudge = group(journal);
+const journalPen = group(penNudge, 0.605, 0.144, 0.015);
 journalPen.rotation.y = 0.126;
 for (const [z, r, b, h, m] of [
   [-0.006, 0.03, 0.03, 0.74, 0x103553],
@@ -1555,9 +1631,78 @@ for (const button of document.querySelectorAll(".secret"))
     active.set(key, still ? elapsed - 4.8 : elapsed);
     requestDraw();
   };
+// Objects that open respond a little to the pointer or keyboard focus.
+// Those not opened yet also sparkle now and then.
+const hints = { projects: 0, about: 0, stats: 0 };
+const pointed = new Set();
+let found = [];
+try {
+  found = (localStorage.getItem("desk-found") || "").split(" ");
+} catch {
+  // Without storage the sparkles return on the next visit.
+}
+document.addEventListener("inspect", ({ detail: id }) => {
+  if (!id || found.includes(id)) return;
+  document.querySelector(`.sparkle[data-prop=${id}]`)?.classList.remove("sparkle");
+  found.push(id);
+  try {
+    localStorage.setItem("desk-found", found.join(" ").trim());
+  } catch {
+    // The sparkle still stops for this visit.
+  }
+});
+// Places on each object that could catch the light, in percent.
+const facets = {
+  projects: [[84, 14], [16, 20], [82, 76]],
+  about: [[20, 24], [72, 22], [82, 72]],
+  stats: [[78, 22], [22, 30], [66, 74]],
+};
+const between = (low, high) => low + Math.random() * (high - low);
+let lastGlint = "";
+function glint() {
+  const waiting = [...document.querySelectorAll(".sparkle")];
+  if (!waiting.length) return;
+  // Take turns in no fixed order, one object at a time.
+  const ready = waiting.filter(({ dataset: { prop } }) =>
+    !pointed.has(prop) && (prop !== lastGlint || waiting.length === 1));
+  const button = ready[Math.floor(Math.random() * ready.length)];
+  if (button && !flight && !document.hidden) {
+    const { prop } = button.dataset;
+    const [x, y] = facets[prop][Math.floor(Math.random() * 3)];
+    const time = between(0.75, 1.15);
+    const side = Math.random() < 0.5 ? -1 : 1;
+    for (const [name, value] of Object.entries({
+      x: x + between(-5, 5) + "%",
+      y: y + between(-5, 5) + "%",
+      size: between(14, 23) + "px",
+      time: time + "s",
+      turn: side * between(15, 40) + "deg",
+      // The smaller companion sits out about a third of the time.
+      echo: Math.random() < 0.35 ? 0 : between(0.4, 0.65),
+      dx: side * between(8, 14) + "px",
+      dy: between(5, 12) + "px",
+    })) button.style.setProperty("--" + name, value);
+    button.classList.add("glint");
+    setTimeout(() => button.classList.remove("glint"), time * 1000 + 250);
+    lastGlint = prop;
+  }
+  setTimeout(glint, between(1700, 4200));
+}
+document.addEventListener("sceneready", () => setTimeout(glint, 1200));
+function hint(dt, still) {
+  for (const id in hints) {
+    const on = !flight && pointed.has(id);
+    hints[id] += (on - hints[id]) * (still ? 1 : 1 - Math.exp(-dt * 13));
+  }
+  screen.color.setScalar(1 + 0.28 * hints.projects);
+  penNudge.position.set(0.035 * hints.about, 0.03 * hints.about, -0.045 * hints.about);
+  cardFaces.position.y = 0.06 * hints.stats * cardFaces.scale.x;
+}
 function prop(g, id, w, h, y) {
   const b = document.createElement("button");
   b.className = "spot";
+  b.dataset.prop = id;
+  if (!found.includes(id)) b.classList.add("sparkle");
   b.title = {
     projects: "Projects",
     stats: "My Chicago train rides",
@@ -1565,6 +1710,14 @@ function prop(g, id, w, h, y) {
   }[id];
   b.setAttribute("aria-label", b.title);
   b.onclick = () => navigate(id);
+  const point = (on) => {
+    pointed[on ? "add" : "delete"](id);
+    requestDraw();
+  };
+  b.onpointerenter = (event) => event.pointerType !== "touch" && point(true);
+  b.onpointerleave = () => point(false);
+  b.onfocus = () => b.matches(":focus-visible") && point(true);
+  b.onblur = () => point(false);
   document.querySelector("main").append(b);
   target(b, group(g, 0, y, 0), w, h);
 }
@@ -1581,7 +1734,7 @@ room.traverse((o) => {
 // Merge from the inside out, after the shadow flags above are settled.
 merge(train, trainSides.map(({ face }) => face));
 packFacades(city);
-merge(city, [riverMesh]);
+merge(city, [riverMesh, trainReflection]);
 // Keep these batches in creation order where opaque surfaces touch.
 packGrains([wood, metal, cream]);
 packGrains([graphite, edge, shell]);
@@ -2303,10 +2456,14 @@ function frame(now) {
     if (!paused) rippleWater(elapsed);
     river.walk(elapsed);
   }
+  hint(dt, resting);
   const night = weather.lighting(dt, paused || !elapsed);
-  monitorGlow.intensity = (0.18 + night * 0.46) * (pc.scale.x * room.scale.x) ** 2;
-  monitorGlow.distance = 2.7 * room.scale.x * pc.scale.x;
   const lit = lamp.ariaPressed === "true";
+  // With the lamp off, the screen carries further across the desk.
+  const spread = lit ? 0 : night;
+  monitorGlow.intensity = (0.18 + night * 0.46) * (1 + 1.3 * spread) *
+    (1 + 0.5 * hints.projects) * (pc.scale.x * room.scale.x) ** 2;
+  monitorGlow.distance = (2.7 + 2.8 * spread) * room.scale.x * pc.scale.x;
   const lampScale = room.scale.x * deskLamp.scale.x;
   light.distance = 4 * lampScale;
   light.intensity = lit ? (5 + night * 3) * lampScale ** 2 : 0;
@@ -2347,6 +2504,7 @@ function frame(now) {
       face.material = sides[direction === 1 ? 0 : 1];
   }
   train.visible = progress < 1;
+  reflectTrain(direction);
   if (volume && audio.state === "running")
     volume.gain.setTargetAtTime(
       resting
@@ -2374,6 +2532,7 @@ function frame(now) {
   if (!document.body.classList.contains("ready")) {
     document.body.classList.add("ready");
     document.querySelector("#boot")?.remove();
+    document.dispatchEvent(new Event("sceneready"));
   }
   if (!resting) requestDraw();
 }

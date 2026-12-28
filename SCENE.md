@@ -7,7 +7,7 @@ and navigation remain available if the renderer cannot start.
 - `js/office3d.js` constructs the room and city, including the train and water taxi. Geometry uses Y up. The camera looks down the negative Z axis. The resize handler adjusts framing and projects the interactive objects onto HTML buttons. Keep the buttons outside the animated scene container.
 - `js/river.js` builds the bascule bridge, riverbanks and walkways.
 - `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain, summer clear skies with occasional rain, and autumn falling leaves.
-- `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs and CTA history.
+- `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs, their addresses (`#projects`, `#about`, `#stats`) and CTA history.
 
 ## Drawing
 
@@ -24,6 +24,8 @@ Canvases render at up to twice the CSS resolution. `pace()` lowers that when fra
 The render loop sleeps in hidden tabs, when paused, and after a reading view settles. Call requestDraw() when changing visible scene state, or dispatch deskchange from a classic script. The notebook and card skip the exterior when all four camera corners point at the desktop.
 
 ## Checks
+
+Open each object and return with the Desk button, Escape and the browser's Back button, then load each address directly. Each object sparkles now and then until it has been opened, except while it is hovered. `desk-found` in local storage remembers which. Clear it to see them again. The moon follows the real lunar phase, so check a few dates at night.
 
 Check portrait and landscape after changing the camera. Click the monitor, book and pass, and try the keyboard navigation. Toggle the lamp and tap the mug. Click the Willis Tower and Hancock Center to illuminate their windows, and the river to call the taxi. Each tower runs for nine seconds and the taxi for twelve. Repeated clicks during an effect are ignored. Pausing shows the effect in a static pose until motion resumes.
 
