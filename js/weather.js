@@ -199,6 +199,9 @@ const weather = (() => {
     phase: rand() * tau,
     frequency: 0.45 + rand(),
     tilt: rand() * tau,
+    // How far gusts have carried it from its usual path.
+    blownX: 0,
+    blownY: 0,
     color: ["#ffb746", "#bd4f24", "#d97735"][Math.floor(rand() * 3)],
   }));
   const stars = Array.from({ length: 54 }, () => ({
@@ -209,8 +212,14 @@ const weather = (() => {
     size: 1 + rand() * 1.5,
   }));
   const wrap = (x, span) => ((x % span) + span) % span;
+  let before = 0;
   function draw(c, t) {
     if (!mode) return;
+    const dt = Math.max(0, Math.min(0.1, t - before));
+    before = t;
+    const { side } = wind.direction;
+    // Half the width of the city in view, to match the front to the street.
+    const reach = Math.min(16, 9 * innerWidth / innerHeight);
     const left = 0,
       top = 0,
       width = innerWidth,
@@ -239,13 +248,22 @@ const weather = (() => {
     for (let i = 0; i < count; i++) {
       const p = particles[i];
       const speed = (rain ? 500 : fall ? 52 : 38) * p.depth * p.speed;
-      const travel = p.y * (height + 24) + speed * t;
+      const travel = p.y * (height + 24) + speed * t + p.blownY;
       const phase = p.phase + t * p.frequency;
       const drift = rain
         ? -speed * t * (0.18 + 0.04 * p.wind)
         : (17 + 12 * p.wind) * t + (fall ? 42 : 19) * Math.sin(phase);
       const y = top + wrap(travel, height + 24) - 12;
-      const x = left + wrap(width * p.x + drift, width);
+      let x = left + wrap(width * p.x + drift + p.blownX, width);
+      // Add up what the gust does each frame, so nothing jumps when it ends.
+      const gust = wind.at(t, (2 * (x - left) / width - 1) * reach);
+      if (gust) {
+        const flurry = Math.sin(t * 2.3 + p.phase);
+        const push = gust * side * dt * p.depth;
+        p.blownX += push * (rain ? 230 * p.speed : (fall ? 210 : 170) * (1 + 0.35 * flurry));
+        p.blownY += gust * dt * p.depth * (rain ? 110 : fall ? -46 + 40 * flurry : 30 * flurry);
+        x = left + wrap(width * p.x + drift + p.blownX, width);
+      }
       c.globalAlpha = p.depth * (rain ? 0.48 : 0.86);
       if (fall) {
         c.fillStyle = p.color;
@@ -255,7 +273,7 @@ const weather = (() => {
         c.strokeStyle = "#d3eeff";
         c.beginPath();
         c.moveTo(x, y);
-        c.lineTo(x - 2 * p.depth, y + 12 * p.depth);
+        c.lineTo(x + (6 * gust * side - 2) * p.depth, y + (12 + 2 * gust) * p.depth);
         c.stroke();
       } else {
         c.fillStyle = "#fff8ef";

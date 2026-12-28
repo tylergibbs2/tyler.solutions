@@ -20,10 +20,11 @@ function crowd(T, parent, capacity) {
   return {
     boxes,
     begin: () => (count = 0),
-    put(color, bright, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) {
+    // Turn first, then tilt. A dog heads any way it likes, so it tilts first.
+    put(color, bright, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, order = "XZY") {
       if (count === capacity) return;
       pose.position.set(x, y, z);
-      pose.rotation.set(rx, ry, rz);
+      pose.rotation.set(rx, ry, rz, order);
       pose.scale.set(w, h, d);
       pose.updateMatrix();
       boxes.setMatrixAt(count, pose.matrix);
@@ -270,10 +271,29 @@ function dress(id, season, raining) {
     person.scarf = r(11) < 0.38 ? pick(accents, r(12)) : 0;
     if (r(13) < 0.22) person.beanie = pick(knits, r(14));
   }
+  // Unquilted coats have a hem that the wind can lift, and some people have a
+  // hat worth holding on to.
+  person.tails = !person.quilted && person.sleeve === 1;
+  person.holds = (person.cap || person.beanie) && !person.umbrella && r(16) < 0.6;
   return person;
 }
 
-export function pedestrians(T, bank, side, crossing = false, trail) {
+// Dogs. The heights and lengths are a little generous, since they are tiny
+// from up here. A leg is the clearance under the body.
+const dogs = [
+  // Terrier, corgi and a dark lab pup.
+  { coats: [0xe9e2d2, 0xb98a5a, 0x8f8a86], leg: 0.062, long: 0.155, tall: 0.072, wide: 0.076, head: 0.076, chest: 0, tail: 0.06, perk: true },
+  { coats: [0xc9803f, 0xd09a5c, 0xa9602f], leg: 0.045, long: 0.195, tall: 0.082, wide: 0.088, head: 0.082, chest: 0xf0e8da, tail: 0.03, perk: true },
+  { coats: [0x2a2428, 0x35302f, 0x4a3226], leg: 0.085, long: 0.19, tall: 0.085, wide: 0.084, head: 0.086, chest: 0, tail: 0.09, perk: false },
+];
+// Only one dog is ever out. It belongs to whoever sets off next once the last
+// one has been gone for a while.
+const kennel = { dog: null, count: Math.floor(Date.now() % 997), ready: null, called: false };
+export const callDog = () => (kennel.called = true);
+
+export function pedestrians(T, bank, side, crossing = false, trail, posts = []) {
+  // How far the wind and the dog have set someone back or aside.
+  const fresh = { behind: 0, hold: 1, want: 1, aside: 0, shift: 0, gust: 0, pet: null };
   // Promenade and bridge walkers keep to two lanes.
   const walkers = Array.from({ length: 12 }, (_, i) => {
     const lane = i % 2;
@@ -286,7 +306,7 @@ export function pedestrians(T, bank, side, crossing = false, trail) {
         (roll(id, 21) - 0.5) * 0.08,
       start: [0, 4.6, 8.9, 12.4, 16.3, 21.5][index] + lane * 1.9 + (side < 0 ? 1.1 : 0),
       speed: (lane ? -0.43 : 0.46) * pace,
-      lift: 0,
+      lift: 0, ...fresh,
     };
   });
   // More people stroll the park path, in the same draw.
@@ -294,31 +314,58 @@ export function pedestrians(T, bank, side, crossing = false, trail) {
     [2.5, 3.3, 7.4, 11.8, 12.4, 17, 21.6, 25.9].forEach((start, i) => {
       const id = 20 + i + (side < 0 ? 40 : 0);
       walkers.push({
-        id, trail, start, x: i % 2 ? 0.2 : -0.2, lift: 0.645,
+        id, trail, start, x: i % 2 ? 0.2 : -0.2, lift: 0.645, ...fresh,
         speed: (i % 3 ? 0.33 : -0.3) * (0.75 + 0.5 * roll(id, 20)),
       });
     });
-  const { boxes, begin, put, end } = crowd(T, bank, walkers.length * 24);
+  const { boxes, begin, put, end } = crowd(T, bank, walkers.length * 26 + 36);
   const center = new T.Vector3();
-  const { euclideanModulo, smoothstep } = T.MathUtils;
+  const { clamp, euclideanModulo, lerp, smoothstep } = T.MathUtils;
   const span = crossing ? 100 : 29.7;
 
+  // The wind along this walk. The bridge walk is turned a quarter from the banks.
+  const air = { x: 0, z: 0, id: 0, peak: 0 };
+  const outward = -side;
+  let clock = 0;
+
   function draw(walker, x, z, distance, scale, bright) {
-    const { look, lift } = walker;
+    const { look, lift, gust, pet } = walker;
     const size = look.size * scale;
     const facing = Math.sign(walker.speed);
-    const part = (color, dx, y, dz, w, h, d, tilt = 0, turn = 0) => put(color, bright,
-      x + dx * size, lift - 0.22 + y * size, z + dz * size, w * size, h * size, d * size, tilt, turn);
+    // Lean into the wind from the feet up, more when walking against it.
+    const against = Math.max(0, -air.z * facing);
+    const leanX = -0.13 * gust * air.x, leanZ = -(0.06 + 0.16 * against) * gust * air.z;
+    const part = (color, dx, y, dz, w, h, d, tilt = 0, turn = 0, roll = 0) => put(color, bright,
+      x + (dx + leanX * y) * size, lift - 0.22 + y * size, z + (dz + leanZ * y) * size,
+      w * size, h * size, d * size, tilt + leanZ, turn, roll - leanX);
+    // Something that hangs from its top edge and streams downwind. It slides
+    // round to the lee side, so it never blows back through its owner.
+    const hang = (color, dx, y, dz, w, h, d, give, leeX, leeZ) => {
+      const flap = give * gust * (1 + 0.17 * Math.sin(clock * 12 + walker.start * 5));
+      const slip = smoothstep(gust, 0, 0.3);
+      const sx = Math.sin(flap) * air.x, sz = Math.sin(flap) * air.z, drop = Math.cos(flap);
+      part(color, lerp(dx, leeX * air.x, slip) + sx * h / 2, y - drop * h / 2,
+        lerp(dz, leeZ * air.z, slip) + sz * h / 2, w, h, d, Math.atan2(-sz, drop), 0, Math.asin(sx));
+    };
     const phase = distance * Math.PI / (0.24 * size) + walker.start;
-    const swing = 0.47 * Math.sin(phase);
+    // Bring the feet together when standing still.
+    const going = smoothstep(walker.hold, 0, 0.4);
+    const swing = 0.47 * going * Math.sin(phase);
     const hip = 0.24 * Math.cos(swing);
     const wide = 0.146 * look.girth * look.bulk, deep = 0.107 * look.bulk;
-    part(0x382c39, 0, 0, 0, 0.21, 0.008, 0.26);
+    put(0x382c39, bright, x, lift - 0.22, z, 0.21 * size, 0.008 * size, 0.26 * size);
     // Coat or shirt, with a longer hem or quilting where it has them.
     part(look.top, 0, hip + 0.095 - look.length / 2, 0, wide, 0.21 + look.length, deep);
     if (look.quilted)
       for (const y of [0.05, 0.13]) part(0x15161d, 0, hip + y, 0, wide * 1.02, 0.01, deep * 1.03);
-    if (look.skirt) part(look.legs, 0, hip - 0.045, 0, wide * 1.25, 0.12, deep * 1.35);
+    if (look.skirt) hang(look.legs, 0, hip + 0.015, 0, wide * 1.25, 0.12, deep * 1.35, 0.38, 0.012, 0.012);
+    else if (look.tails && gust > 0.02) {
+      // The hem of an open coat lifts on the lee side.
+      const out = Math.min(1, gust * 3), hem = hip - 0.01 - look.length;
+      hang(look.top, 0, hem + 0.05, 0, Math.abs(air.x) * 0.02 + Math.abs(air.z) * wide * 0.96,
+        0.05 + 0.075 * out, Math.abs(air.z) * 0.02 + Math.abs(air.x) * deep * 0.94, 1.05,
+        wide / 2 - 0.008, deep / 2 - 0.008);
+    }
     // Head, hair and whatever is on it.
     const head = hip + 0.25;
     part(look.skin, 0, head, facing * 0.006, 0.098, 0.11, 0.1);
@@ -330,19 +377,24 @@ export function pedestrians(T, bank, side, crossing = false, trail) {
     } else {
       const cover = look.beanie || look.cap || look.hair;
       part(cover, 0, head + 0.05, -facing * 0.004, 0.116, 0.055, 0.114);
-      part(look.hair, 0, head + (look.long ? -0.025 : 0.02), -facing * 0.05,
-        0.112, look.long ? 0.16 : 0.07, 0.03);
+      if (!look.long || gust > 0.02)
+        part(look.hair, 0, head + 0.02, -facing * 0.05, 0.112, 0.07, 0.03);
+      if (look.long)
+        hang(look.hair, 0, head + 0.055, -facing * 0.05, 0.112 - 0.06 * gust * Math.abs(air.x), 0.16, 0.03, 1.15, 0.05, 0.05);
       if (look.beanie) part(0xf0ece0, 0, head + 0.09, 0, 0.04, 0.035, 0.04);
       if (look.cap) part(look.cap, 0, head + 0.035, facing * 0.075, 0.1, 0.015, 0.06);
     }
     if (look.scarf) {
       part(look.scarf, 0, hip + 0.195, 0, wide * 0.86, 0.045, deep * 1.12);
-      part(look.scarf, 0.03, hip + 0.13, facing * deep * 0.54, 0.035, 0.12, 0.014);
+      hang(look.scarf, 0.03, hip + 0.19, facing * deep * 0.54, 0.035, 0.12 + 0.07 * gust, 0.014, 1.5,
+        wide / 2, deep * 0.54);
     }
     if (look.bag) part(look.bag, 0, hip + 0.12, -facing * (deep / 2 + 0.024), 0.1, 0.14, 0.05);
+    // The umbrella changes hands when the other one has a dog.
+    const hold = pet && outward > 0 ? -1 : 1;
     for (let sign = -1; sign <= 1; sign += 2) {
       const stride = sign * swing;
-      const raise = Math.max(0, -sign * Math.cos(phase)) * 0.04;
+      const raise = Math.max(0, -sign * Math.cos(phase)) * 0.04 * going;
       const tall = 0.24 - raise, y = (hip + raise) / 2, dz = -0.12 * Math.sin(stride);
       if (look.bare) {
         // Skin below the knee, cloth above unless there is a skirt.
@@ -357,8 +409,31 @@ export function pedestrians(T, bank, side, crossing = false, trail) {
         dz - 0.5 * tall * Math.sin(stride) + facing * 0.012, 0.062, 0.028, 0.1);
       // The arm on the umbrella's side stays raised.
       const shoulder = sign * (wide / 2 + 0.02);
-      if (look.umbrella && sign > 0) {
-        part(look.top, shoulder - 0.012, hip + 0.14, facing * 0.045, 0.045, 0.05, 0.11);
+      if (look.umbrella && sign === hold) {
+        part(look.top, shoulder - sign * 0.012, hip + 0.14, facing * 0.045, 0.045, 0.05, 0.11);
+        continue;
+      }
+      // One hand goes to a hat in a gust, or holds the leash out in front.
+      const hat = look.holds && sign > 0 ? smoothstep(gust, 0.28, 0.5) : 0;
+      const leash = pet && sign === outward;
+      if (hat || leash) {
+        const turn = leash ? -facing * 0.4 + 0.25 * stride : lerp(-stride, -facing * 2.75, hat);
+        const dx = shoulder - sign * 0.045 * hat, bent = 1 - 0.24 * hat;
+        const along = (color, far, w, h, d) => part(color, dx, hip + 0.18 - far * bent * Math.cos(turn),
+          -far * bent * Math.sin(turn), w, h * bent, d, turn);
+        if (look.sleeve < 1) {
+          along(look.top, 0.02, 0.045, 0.07, 0.06);
+          along(look.skin, 0.105, 0.034, 0.12, 0.044);
+        } else {
+          along(look.top, 0.085, 0.045 * (look.bulk > 1.2 ? 1.25 : 1), 0.17, 0.058 * look.bulk);
+          along(look.gloves || look.skin, 0.175, 0.036, 0.03, 0.044);
+        }
+        if (leash) {
+          const y = hip + 0.18 - 0.175 * Math.cos(turn);
+          pet.handX = x + (dx + leanX * y) * size;
+          pet.handY = lift - 0.22 + y * size;
+          pet.handZ = z + (leanZ * y - 0.175 * Math.sin(turn)) * size;
+        }
         continue;
       }
       const reach = 0.085 * Math.sin(stride);
@@ -372,46 +447,302 @@ export function pedestrians(T, bank, side, crossing = false, trail) {
       }
     }
     if (look.umbrella) {
-      const dx = wide / 2, dz = facing * 0.06, y = head + 0.17;
-      part(0x3a3a42, dx, hip + 0.27, dz, 0.012, 0.3, 0.012);
+      const dx = hold * wide / 2, dz = facing * 0.06, grip = hip + 0.14, top = head + 0.17 - grip;
+      // Tip it into the wind about the hand. Once in a long while a strong
+      // gust turns one inside out for a moment.
+      const tip = 0.5 * gust * (1 + 0.1 * Math.sin(clock * 9 + walker.start));
+      const sx = -Math.sin(tip) * air.x, sz = -Math.sin(tip) * air.z, rise = Math.cos(tip);
+      const rx = Math.atan2(sz, rise), rz = -Math.asin(sx);
+      const cover = (color, off, up, w, h, turn = 0) => part(color, off + sx * up, grip + rise * up,
+        dz + sz * up, w, h, w, rx, turn, rz);
+      let flip = 0;
+      if (gust && air.peak > 0.75 && roll(walker.who * 3 + air.id, 31) < 0.05) {
+        const age = wind.since(clock, crossing ? z : x);
+        flip = smoothstep(age, 0.9, 1.1) * (1 - smoothstep(age, 2.1, 2.5));
+      }
+      cover(0x3a3a42, dx, 0.13, 0.012, 0.3);
       // Two squares an eighth of a turn apart, then a smaller crown.
       for (const turn of [0, Math.PI / 4])
-        part(look.umbrella, dx * 0.6, y, dz, 0.36, 0.028, 0.36, 0, turn);
-      part(look.umbrella, dx * 0.6, y + 0.032, dz, 0.24, 0.04, 0.24, 0, Math.PI / 8);
-      part(look.umbrella, dx * 0.6, y + 0.066, dz, 0.09, 0.035, 0.09);
+        cover(look.umbrella, dx * 0.6, top + 0.085 * flip, 0.36 - 0.03 * flip, 0.028, turn);
+      cover(look.umbrella, dx * 0.6, top + 0.032 + 0.018 * flip, 0.24, 0.04, Math.PI / 8);
+      cover(look.umbrella, dx * 0.6, top + 0.066 - 0.056 * flip, 0.09, 0.035 + 0.02 * flip);
     }
   }
 
+  // Pace: a head wind slows people and a tail wind hurries them along. The
+  // difference is added up, so nobody jumps when the gust has gone.
+  function step(walker, dt, time) {
+    const facing = Math.sign(walker.speed);
+    walker.gust = wind.at(time, (crossing ? walker.z : walker.at) ?? walker.x);
+    const tail = air.z * facing;
+    const pace = 1 + walker.gust * (0.22 * Math.max(0, tail) + 0.36 * Math.min(0, tail) - 0.08);
+    walker.hold += clamp(walker.want - walker.hold, -2.5 * dt, 1.3 * dt);
+    walker.want = 1;
+    walker.aside += (walker.shift - walker.aside) * (1 - Math.exp(-3 * dt));
+    walker.shift = 0;
+    walker.behind += walker.speed * dt * (pace * walker.hold - 1);
+    walker.distance = walker.speed * time + walker.behind;
+    // Wrap behind the bridge and below the sill, outside the visible walk.
+    const along = (crossing ? walker.start * 4 : walker.start + 3.7) + walker.distance;
+    walker.z = euclideanModulo(along, span) - (crossing ? 50 : 6.7);
+    walker.at = walker.x + walker.aside + (walker.trail ? walker.trail(walker.z) : 0);
+    // Every trip along the walk is somebody new.
+    const who = walker.id + 131 * Math.floor(along / span);
+    walker.fresh = walker.who !== undefined && walker.who !== who;
+    walker.who = who;
+  }
+  const inView = (view, x, z) => {
+    center.set(x, 0.04, z).applyMatrix4(boxes.matrixWorld);
+    return view.planes[0].distanceToPoint(center) >= -0.42 &&
+      view.planes[1].distanceToPoint(center) >= -0.42;
+  };
+  function shine(walker, z, glow) {
+    const lamp = 0.5 + 0.5 * Math.cos(z * Math.PI);
+    if (walker.trail) return 0.6 + 1.1 * glow * lamp;
+    const bright = (0.45 + 0.55 * smoothstep(Math.abs(z), 0, 3)) * (1 + glow * (1.4 + 3.6 * lamp));
+    return crossing ? bright : bright * smoothstep(z, -6.7, -3.5);
+  }
+
+  function adopt(owner, eager, season, raining) {
+    const id = ++kennel.count;
+    const facing = Math.sign(owner.speed);
+    const breed = pick(dogs, roll(id, 41));
+    owner.pet = kennel.dog = {
+      id, owner, eager, breed, who: owner.who, walk: walkers,
+      coat: pick(breed.coats, roll(id, 42)), collar: pick(accents, roll(id, 43)),
+      jacket: season === 0 && breed.perk && roll(id, 44) < 0.7 ? pick(accents, roll(id, 45)) : 0,
+      glum: raining && roll(id, 46) < 0.6,
+      x: owner.at + outward * 0.14, z: owner.z + facing * 0.42, vx: 0, vz: owner.speed,
+      yaw: facing > 0 ? 0 : Math.PI, ran: 0, bow: 0, mode: "heel", until: 0,
+      post: null, seen: null, rest: 0, stops: 0, handX: 0, handY: 0, handZ: 0,
+    };
+  }
+  function release(time) {
+    kennel.dog.owner.pet = null;
+    kennel.dog = null;
+    kennel.ready = time + 15 + 45 * roll(kennel.count, 40);
+  }
+  // Give someone the dog, or see to the one that is out on this bank.
+  function mindDog(dt, time, view, season, raining) {
+    kennel.ready ??= time + 5 + 30 * roll(kennel.count, 40);
+    let { dog } = kennel;
+    if (dog && dog.walk !== walkers) return;
+    if (dog && dog.who !== dog.owner.who) release(time);
+    dog = kennel.dog;
+    const seen = (w) => w.z > 6 && w.z < 8.6 && inView(view, w.at, w.z);
+    if (kennel.called && dog) {
+      if (side > 0 && seen(dog.owner)) {
+        dog.eager = true;
+        kennel.called = false;
+      } else release(time);
+    }
+    if (!kennel.dog)
+      for (const walker of walkers) {
+        // The outer lane only, where the lamps and trees are, and only on
+        // paths that this window shows.
+        if (walker.trail ? outward * walker.x <= 0 : Math.abs(walker.x) > 7.96) continue;
+        // The monitor hides much of the west bank, and the lamp the far end
+        // of this one.
+        const called = kennel.called && side > 0 && seen(walker);
+        if (!called && !(walker.fresh && time > kennel.ready &&
+            inView(view, walker.x + (walker.trail ? walker.trail(4) : 0), 4))) continue;
+        adopt(walker, called, season, raining);
+        kennel.called = false;
+        break;
+      }
+    if (kennel.dog) walkDog(kennel.dog, dt, time);
+  }
+  function walkDog(dog, dt, time) {
+    const { owner, breed } = dog;
+    const facing = Math.sign(owner.speed);
+    let goalX = owner.at + outward * 0.14 + 0.015 * Math.sin(time * 0.9);
+    let goalZ = owner.z + facing * (0.4 + 0.05 * Math.sin(time * 0.6));
+    let carry = owner.speed * owner.hold, look = null;
+    if (dog.mode === "heel") {
+      for (const post of posts) {
+        const ahead = facing * (post.z - owner.z), out = outward * (post.x - owner.at);
+        if (post === dog.seen || ahead < 0.5 || ahead > 0.74 || out < 0.1 || out > 1.3) continue;
+        dog.seen = post;
+        const tempted = roll(dog.id * 13 + ++dog.stops, 47) < (owner.trail ? 0.6 : 0.34);
+        if (post.z > -3 && dog.rest-- <= 0 && (dog.eager || tempted)) {
+          dog.eager = false;
+          Object.assign(dog, { mode: "sniff", post, rest: 1, until: 0 });
+        }
+        break;
+      }
+    }
+    if (dog.mode !== "heel") {
+      // Come up to the foot of it, shuffling round a little, while the walker
+      // slows to a stop just short.
+      const { post } = dog;
+      const angle = Math.atan2(facing * -0.24, owner.at - post.x) + 0.3 * Math.sin(time * 0.8);
+      const reach = 0.1 + breed.long / 2 + 0.05;
+      goalX = post.x + reach * Math.cos(angle);
+      goalZ = post.z + reach * Math.sin(angle);
+      carry = 0;
+      const near = Math.hypot(goalX - dog.x, goalZ - dog.z) < 0.05;
+      if (near) look = Math.atan2(post.x - dog.x, post.z - dog.z);
+      if (near && !dog.until) dog.until = time + 2.4 + 2.6 * roll(dog.id * 13 + dog.stops, 48);
+      owner.shift = outward * Math.max(0, Math.abs(post.x - owner.at + owner.aside) - 0.62);
+      if (dog.mode === "sniff") owner.want = clamp((facing * (post.z - owner.z) - 0.42) / 0.3, 0, 1);
+      const apart = Math.hypot(dog.handX - dog.x, dog.handZ - dog.z);
+      if (dog.until && time > dog.until) {
+        // Sometimes it is not done yet, and holds on until the leash is tight.
+        if (dog.mode === "sniff" && roll(dog.id * 13 + dog.stops, 49) < 0.45) dog.mode = "tug";
+        else if (dog.mode === "sniff" || apart > 0.47 || time > dog.until + 3) dog.mode = "heel";
+      }
+      if (dog.mode === "tug") owner.want = 0.45;
+    }
+    // Speed eases in and out, and the body turns to follow it.
+    let wantX = 3.4 * (goalX - dog.x), wantZ = 3.4 * (goalZ - dog.z) + carry;
+    const over = Math.max(1, Math.hypot(wantX, wantZ) / 1.05), ease = 1 - Math.exp(-8 * dt);
+    dog.vx += (wantX / over - dog.vx) * ease;
+    dog.vz += (wantZ / over - dog.vz) * ease;
+    dog.x += dog.vx * dt;
+    dog.z += dog.vz * dt;
+    const speed = dog.speed = Math.hypot(dog.vx, dog.vz);
+    dog.ran += speed * dt;
+    if (look === null && speed > 0.1) look = Math.atan2(dog.vx, dog.vz);
+    if (look !== null)
+      dog.yaw += clamp((euclideanModulo(look - dog.yaw + Math.PI, 2 * Math.PI) - Math.PI) *
+        (1 - Math.exp(-6 * dt)), -7 * dt, 7 * dt);
+    dog.bow += ((dog.until && dog.mode !== "heel" ? 1 : 0) - dog.bow) * (1 - Math.exp(-5 * dt));
+
+    // People on the same line keep their distance: those behind wait in turn,
+    // and the dog waits for whoever is in front. On the wider park path anyone
+    // coming the other way steps aside.
+    const mine = (w) => w !== owner && w.trail === owner.trail && w.x * owner.x > 0 &&
+      Math.abs(w.x - owner.x) < 0.2;
+    const follow = (w, lead, space) => {
+      const room = facing * (lead.z - w.z) - space;
+      if (room > 1.2) return;
+      const allowed = Math.abs(lead.speed) * lead.hold * clamp(1 + 2 * room, 0, 1) + 1.2 * Math.max(0, room);
+      w.want = Math.min(w.want, allowed / Math.abs(w.speed));
+    };
+    let lead = owner;
+    for (;;) {
+      let next = null;
+      for (const w of walkers)
+        if (mine(w) && w.speed * owner.speed > 0 && facing * (lead.z - w.z) > 0 &&
+            (!next || facing * (w.z - next.z) > 0)) next = w;
+      if (!next) break;
+      follow(next, lead, 0.5);
+      lead = next;
+    }
+    let front = null;
+    for (const w of walkers) {
+      if (!mine(w)) continue;
+      const gap = facing * (w.z - owner.z);
+      if (w.speed * owner.speed < 0) {
+        if (Math.abs(gap - 0.25) < 1.7) w.shift = -outward * 0.42;
+      } else if (gap > 0 && (!front || gap < facing * (front.z - owner.z))) front = w;
+    }
+    if (front) follow(owner, front, 0.85);
+  }
+  function drawDog(dog, time, glow) {
+    const { breed, owner, bow, coat } = dog;
+    const size = 1.12 * (owner.trail ? smoothstep(dog.z, -6.6, -5) : 1);
+    const bright = shine(owner, dog.z, glow), floor = owner.lift - 0.22;
+    const sin = Math.sin(dog.yaw), cos = Math.cos(dog.yaw);
+    const part = (color, dx, y, dz, w, h, d, tilt = 0, turn = 0, tip = 0) => put(color, bright,
+      dog.x + (dx * cos + dz * sin) * size, floor + y * size, dog.z + (dz * cos - dx * sin) * size,
+      w * size, h * size, d * size, tilt, dog.yaw + turn, tip, "YXZ");
+    const { leg, long, tall, wide, head } = breed;
+    const phase = dog.ran * Math.PI / 0.085;
+    const swing = 0.62 * smoothstep(dog.speed, 0.02, 0.25) * Math.sin(phase);
+    const y = leg + tall / 2 + 0.006 * Math.abs(swing);
+    part(0x382c39, 0, 0, 0, wide * 1.5, 0.008, long * 1.4);
+    part(coat, 0, y, 0, wide, tall, long);
+    if (breed.chest) part(breed.chest, 0, y - tall * 0.12, long * 0.36, wide * 1.04, tall * 0.8, long * 0.32);
+    if (dog.jacket) part(dog.jacket, 0, y + tall * 0.1, -long * 0.04, wide * 1.14, tall * 0.96, long * 0.62);
+    for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+      const stride = dx * dz * swing;
+      part(breed.chest || coat, dx * wide * 0.3, leg / 2, dz * long * 0.36 - leg / 2 * Math.sin(stride),
+        0.026, leg * 1.1, 0.028, stride);
+    }
+    // The head goes down to the foot of the post, and nods as it sniffs.
+    const glum = dog.glum ? 0.35 : 0;
+    const nod = 0.85 * bow + glum + 0.1 * bow * Math.sin(time * 9);
+    const hy = lerp(y + tall * 0.62 - 0.05 * glum, leg * 0.75 + 0.02, bow), hz = long / 2 + lerp(0.018, 0.035, bow);
+    const face = (color, dx, up, on, w, h, d, tip = 0) => part(color, dx,
+      hy + up * Math.cos(nod) - on * Math.sin(nod), hz + up * Math.sin(nod) + on * Math.cos(nod), w, h, d, nod, 0, tip);
+    part(dog.collar, 0, lerp(y + tall * 0.42, y + tall * 0.05, bow), long / 2 - 0.004, wide * 0.72, 0.05, 0.03, 0.5);
+    face(coat, 0, 0, 0, head, head * 0.86, head * 0.9);
+    face(breed.chest || coat, 0, -head * 0.16, head * 0.62, head * 0.5, head * 0.42, head * 0.5);
+    face(0x1d1a20, 0, -head * 0.04, head * 0.9, head * 0.24, head * 0.18, 0.012);
+    const blown = 0.5 * owner.gust;
+    for (const dx of [-1, 1]) {
+      if (breed.perk) face(coat, dx * head * (0.34 + glum * 0.5), head * (0.58 - glum * 0.5), -head * 0.1,
+        head * 0.26, head * 0.42, 0.018, -dx * (0.15 + 2.6 * glum) - blown * air.x * cos);
+      else face(coat, dx * head * 0.54, -head * 0.02, -head * 0.08, 0.018, head * 0.62, head * 0.42,
+        dx * (0.12 + blown * 0.8));
+    }
+    const wag = dog.glum ? 0.05 : 0.55, up = dog.glum ? -0.9 : 0.6;
+    const turn = wag * Math.sin(time * (bow > 0.5 ? 9 : 14)), tail = breed.tail / 2;
+    part(coat, -Math.sin(turn) * tail, y + tall * 0.32 + tail * Math.sin(up),
+      -long / 2 - tail * Math.cos(up) * Math.cos(turn), 0.022, 0.024, breed.tail, up, turn);
+
+    // The leash sags by however much of it is spare.
+    const neck = long / 2 + 0.005;
+    const toX = dog.x + neck * sin * size, toZ = dog.z + neck * cos * size;
+    const toY = floor + lerp(y + tall * 0.6, y + tall * 0.2, bow) * size;
+    const dx = toX - dog.handX, dy = toY - dog.handY, dz = toZ - dog.handZ;
+    const sag = 0.42 * Math.sqrt(Math.max(0, 0.52 ** 2 - dx * dx - dy * dy - dz * dz));
+    let ax = dog.handX, ay = dog.handY, az = dog.handZ;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 4;
+      const bx = dog.handX + dx * t, bz = dog.handZ + dz * t;
+      const by = Math.max(floor + 0.012, dog.handY + dy * t - 4 * sag * t * (1 - t));
+      const run = Math.hypot(bx - ax, by - ay, bz - az) || 1;
+      put(dog.collar, bright * 0.85, (ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, 0.011, run + 0.006, 0.011,
+        Math.atan2((bz - az) / run, (by - ay) / run), 0, -Math.asin((bx - ax) / run));
+      ax = bx; ay = by; az = bz;
+    }
+  }
+  // In autumn a gust picks a few leaves up off the grass, tumbles them along
+  // and sets them down again.
+  function flurry(time, glow) {
+    for (let i = 0; i < 16; i++) {
+      const r = (trait) => roll(air.id * 31 + i + (side < 0 ? 15 : 0), trait);
+      const x = side * (8.9 + 4.5 * r(51)), z = -1 + 13 * r(52);
+      const u = (wind.since(time, x) - 0.35 - 1.1 * r(53)) / (1.7 + 1.1 * r(54));
+      if (u <= 0 || u >= 1) continue;
+      const far = (1.1 + 1.6 * r(55)) * air.peak * u * (0.5 + 0.5 * u);
+      const size = (0.065 + 0.04 * r(56)) * Math.min(1, u * 7, (1 - u) * 5);
+      put(pick([0xd56a26, 0xb23a25, 0xe3a031], r(57)), 0.75 + 0.5 * glow, x + air.x * far,
+        0.43 + (0.3 + 0.75 * r(58)) * Math.sin(Math.PI * u) * (1 + 0.15 * Math.sin(u * 17)), z + air.z * far + 0.12 * Math.sin(u * 8 + i),
+        size, 0.01, size * 0.8, u * (5 + 6 * r(59)), u * 7, i);
+    }
+  }
+
+  let before = null;
   return (time, glow, view, { season, raining }) => {
+    const dt = before === null ? 0 : clamp(time - before, 0, 0.1);
+    before = clock = time;
+    const { id, x, z, peak } = wind.direction;
+    air.id = id;
+    air.peak = peak;
+    air.x = crossing ? -z : x;
+    air.z = crossing ? x : z;
+    for (const walker of walkers) step(walker, dt, time);
+    if (!crossing) mindDog(dt, time, view, season, raining);
     begin();
     for (const walker of walkers) {
-      const distance = walker.speed * time;
-      // Wrap behind the bridge and below the sill, outside the visible walk.
-      const along = (crossing ? walker.start * 4 : walker.start + 3.7) + distance;
-      const z = euclideanModulo(along, span) - (crossing ? 50 : 6.7);
-      let x = walker.x, scale = 1;
-      if (walker.trail) {
-        x += walker.trail(z);
-        // Grow in at the far end instead of appearing.
-        scale = smoothstep(z, -6.6, -5);
-      }
-      center.set(x, 0.04, z).applyMatrix4(boxes.matrixWorld);
-      if (view.planes[0].distanceToPoint(center) < -0.42 ||
-          view.planes[1].distanceToPoint(center) < -0.42) continue;
-      // Every trip along the walk is somebody new.
-      const who = walker.id + 131 * Math.floor(along / span);
+      const { at, z, who, pet } = walker;
+      // Someone just out of view may still have a dog in it.
+      if (!inView(view, at, z) && !(pet && inView(view, pet.x, pet.z))) continue;
       const key = who + "," + season + "," + raining;
       if (walker.key !== key) {
         walker.key = key;
         walker.look = dress(who, season, raining);
       }
-      const lamp = 0.5 + 0.5 * Math.cos(z * Math.PI);
-      let bright = 0.45 + 0.55 * smoothstep(Math.abs(z), 0, 3);
-      bright *= 1 + glow * (1.4 + 3.6 * lamp);
-      if (walker.trail) bright = 0.6 + 1.1 * glow * lamp;
-      else if (!crossing) bright *= smoothstep(z, -6.7, -3.5);
-      draw(walker, x, z, distance, scale, bright);
+      // Grow in at the far end instead of appearing.
+      const scale = walker.trail ? smoothstep(z, -6.6, -5) : 1;
+      if (!scale) continue;
+      draw(walker, at, z, walker.distance, scale, shine(walker, z, glow));
+      if (pet) drawDog(pet, time, glow);
     }
+    if (trail && season === 3) flurry(time, glow);
     end();
   };
 }
