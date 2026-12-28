@@ -15,10 +15,15 @@ export function buildFrog({ T, gather, room, cam }) {
     trunk.add(new T.BoxGeometry(0.055, 0.2, 0.055), green, side * 0.14, 0.11, 0.16, [0, 0, side * 0.22]);
     trunk.add(new T.BoxGeometry(0.1, 0.03, 0.12), deep, side * 0.165, 0.015, 0.19);
   }
-  const legs = gather(T, material);
+  // Each back leg is a thigh, a shin and a foot, which fold up under it and
+  // straighten out behind. Both legs move together, so each part is one mesh,
+  // laid along z from the joint it turns on.
+  const long = [0.2, 0.2, 0.26];
+  const [thighs, shins, feet] = [0, 1, 2].map(() => gather(T, material));
   for (const side of [-1, 1]) {
-    legs.add(lump(0.12), green, side * 0.19, 0.115, -0.07, [0.3, side * 0.3, 0], [0.7, 0.95, 1.3]);
-    legs.add(new T.BoxGeometry(0.11, 0.03, 0.2), deep, side * 0.225, 0.015, 0.05, [0, side * 0.35, 0]);
+    thighs.add(lump(0.12), green, side * 0.19, 0, 0.1, [0.3, side * 0.3, 0], [0.7, 0.95, 1.3]);
+    shins.add(new T.BoxGeometry(0.05, 0.05, 0.23), green, side * 0.21, 0, 0.1);
+    feet.add(new T.BoxGeometry(0.1, 0.03, long[2]), deep, side * 0.22, 0, long[2] / 2 - 0.02, [0, side * 0.2, 0]);
   }
   const gaze = gather(T, new T.MeshBasicMaterial({ vertexColors: true }));
   for (const side of [-1, 1]) {
@@ -27,17 +32,37 @@ export function buildFrog({ T, gather, room, cam }) {
   }
   const throat = gather(T, material);
   throat.add(new T.CylinderGeometry(0.1, 0.07, 0.11, 6), pale, 0, 0, 0, [0, Math.PI / 6, 0]);
-  const [torso, haunches, eyes, pouch] = [trunk, legs, gaze, throat].map((parts) => parts.mesh());
+  const [torso, eyes, pouch, ...legs] = [trunk, gaze, throat, thighs, shins, feet].map((parts) => parts.mesh());
+  // How far each part is turned down from straight ahead, folded and stretched.
+  const folded = [-0.25, 2.4, 0], stretched = [2.75, 2.95, 3.05];
+  function pose(out) {
+    let y = 0.1, z = -0.17;
+    legs.forEach((leg, i) => {
+      // The thigh leads, and the shin and foot follow it out.
+      const t = Math.max(0, Math.min(1, out * 1.4 - i * 0.2));
+      const turn = folded[i] + (stretched[i] - folded[i]) * t * t * (3 - 2 * t);
+      leg.position.set(0, y, z);
+      leg.rotation.x = turn;
+      y -= Math.sin(turn) * long[i];
+      z += Math.cos(turn) * long[i];
+    });
+  }
+  pose(0);
   eyes.geometry.translate(0, -0.388, 0);
   eyes.position.y = 0.388;
   pouch.position.set(0, 0.17, 0.14);
-  for (const part of [torso, haunches]) part.castShadow = true;
-  body.add(torso, haunches, eyes, pouch);
+  for (const part of [torso, ...legs]) part.castShadow = true;
+  body.add(torso, eyes, pouch, ...legs);
   o.add(body);
   room.add(o);
 
   const spot = { x: 0, y: 0, reach: 60 }, sill = 1.262, seen = new T.Vector3();
   let low = 0.2, high = 1.9, from = 1, to = 1, x = null, leap = -1, wait = 2.5, clock = 0, blink = 9, nextBlink = 2;
+  let lean = 0, press = 1;
+  const ease = (t, a, b) => {
+    const n = Math.max(0, Math.min(1, (t - a) / (b - a)));
+    return n * n * (3 - 2 * n);
+  };
   function jump() {
     if (leap >= 0) return;
     // Somewhere else, not too near, and never off the end.
@@ -75,9 +100,10 @@ export function buildFrog({ T, gather, room, cam }) {
         else if (t < 1) {
           x = from + (to - from) * t;
           up = (0.34 + 0.2 * Math.abs(to - from)) * 4 * t * (1 - t);
-          stretch = Math.sin(Math.PI * Math.min(1, t * 1.25));
+          // The legs kick out at once, trail, and come back under it to land.
+          stretch = ease(t, 0, 0.3) * (1 - ease(t, 0.5, 0.96));
           squash = 1 + 0.12 * stretch;
-          tilt = -0.75 * (1 - 2 * t);
+          tilt = -0.6 * Math.cos(Math.PI * t);
         } else {
           x = to;
           squash = 1 - 0.26 * Math.exp(-(t - 1) * air * 13) * Math.cos((t - 1) * air * 22);
@@ -93,11 +119,12 @@ export function buildFrog({ T, gather, room, cam }) {
       // Only the body leaves the sill. The shadow stays down there.
       o.position.set(x, sill, -1.4);
       body.position.y = up;
-      body.rotation.x = tilt;
-      body.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
-      // The legs trail out behind in the air.
-      haunches.scale.set(1, 1 - 0.35 * stretch, 1 + 0.9 * stretch);
-      haunches.position.set(0, 0.03 * stretch, -0.13 * stretch);
+      // Ease between the parts of the jump, so that none of them snaps.
+      lean += (tilt - lean) * (still ? 1 : 1 - Math.exp(-dt * 16));
+      press += (squash - press) * (still ? 1 : 1 - Math.exp(-dt * 26));
+      body.rotation.x = lean;
+      body.scale.set(1 / Math.sqrt(press), press, 1 / Math.sqrt(press));
+      pose(stretch);
       const breath = Math.max(0, Math.sin(clock * 5.2)) * (leap < 0 ? 1 : 0);
       pouch.scale.setScalar(0.85 + 0.38 * breath);
       if (clock > nextBlink) {

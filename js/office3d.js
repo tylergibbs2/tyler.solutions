@@ -10,8 +10,8 @@ import {
   buildHat, buildLanterns, buildMenorah, buildNote, buildPie, buildPiPie, buildPumpkin, buildShip, buildSword, buildTangerines, buildTree, gather,
 } from "./holidays.js?v=11";
 import { backdrops, rainWindows } from "./backdrops.js?v=2";
-import { buildCat } from "./cat.js?v=3";
-import { buildFrog } from "./frog.js?v=2";
+import { buildCat } from "./cat.js?v=4";
+import { buildFrog } from "./frog.js?v=3";
 import { buildPigeon } from "./pigeon.js?v=4";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=2";

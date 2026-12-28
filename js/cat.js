@@ -20,7 +20,7 @@ export function buildCat({ T, gather, room, cam }) {
   face.add(new T.CylinderGeometry(0.15, 0.17, 0.24, 6), coat, 0, 0, 0, [Math.PI / 2, Math.PI / 6, 0], [1.16, 1, 0.92]);
   face.add(new T.BoxGeometry(0.085, 0.045, 0.05), pale, 0, -0.065, 0.125);
   for (const side of [-1, 1])
-    face.add(new T.ConeGeometry(0.095, 0.17, 4), coat, side * 0.1, 0.175, 0.02, [0, 0, -0.2 * side], [1, 1, 0.6]);
+    face.add(new T.ConeGeometry(0.075, 0.22, 4), coat, side * 0.082, 0.135, 0.02, [0, 0, -0.14 * side], [1, 1, 0.75]);
   const head = new T.Group(), skull = face.mesh();
   head.position.set(0, 0.72, 0.05);
   head.rotation.order = "YXZ";
