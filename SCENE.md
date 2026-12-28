@@ -8,7 +8,7 @@ and navigation remain available if the renderer cannot start.
 - `js/river.js` builds the bascule bridge, riverbanks and walkways.
 - `js/skyline.js` builds four buildings in older Chicago styles among the plain blocks. Make walls with `wall()`, which keeps every window the same size and joins the shared atlas.
 - `js/street.js` runs the traffic and the people. Cars follow their own pace and slow behind each other. `dress()` picks clothes for the season and rain, and each car or person who leaves the view is replaced by a different one.
-- `js/liveries.js` paints the advertising wraps for the train. `dressTrain()` puts one on a random car each pass and shows them all before repeating.
+- `js/liveries.js` paints the advertising wraps for the train. `dressTrain()` puts one on a random car each pass and shows them all before repeating. The hot dog (`js/chicagoDog.js`) runs the length of the train instead.
 - `js/desktop.js` runs the desktop on the monitor: its wallpaper, icons and the moving previews. A new project needs a row in `index.html`, an entry in `icons` and one in `demos`.
 - `js/notebook.js` paints the open notebook. The photo strip and sticky note are separate sheets that bend with the page (`layScraps()`). On the page beneath, each link in `#about` with the class `note` gets a sticky note laid over it (`layNotes()`). The two polaroids opposite take different photos from `img/polaroids` each time. Add one by numbering it next in line and raising `photoCount`.
 - `js/wind.js` times the gusts. Trees, weather and people all read the same front as it crosses the city.

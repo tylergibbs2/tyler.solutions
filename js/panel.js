@@ -3,7 +3,10 @@
 // Whatever it changes lasts until Reset or the next visit.
 const seasons = ["Winter", "Spring", "Summer", "Autumn"];
 const skies = { Clear: "Clear", Rain: "Rain", Snow: "Snow", Leaves: "Autumn leaves" };
-const names = { stardew: "Stardew Valley", risk: "Risk of Rain 2", league: "League of Legends" };
+const names = {
+  stardew: "Stardew Valley", risk: "Risk of Rain 2", league: "League of Legends", hotdog: "Chicago hot dog",
+  ice: "Club Penguin", castle: "Castle Crashers", spiral: "Wizard101", windows: "Solitaire", missing: "404",
+};
 const el = (tag, props = {}, ...children) => {
   const o = Object.assign(document.createElement(tag), props);
   o.append(...children);

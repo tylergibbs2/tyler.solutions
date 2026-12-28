@@ -1,3 +1,4 @@
+import { chicagoDog } from "./chicagoDog.js?v=1";
 import { buildRiver } from "./river.js?v=19";
 import { buildClassics } from "./skyline.js?v=1";
 import { buildLights } from "./lights.js?v=1";
@@ -15,7 +16,7 @@ import { buildFrog } from "./frog.js?v=3";
 import { buildPigeon } from "./pigeon.js?v=4";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { buildIce } from "./ice.js?v=1";
-import { liveries, paintGlow, paintLivery } from "./liveries.js?v=2";
+import { liveries, paintGlow, paintLivery } from "./liveries.js?v=4";
 import * as T from "./three/three.module.min.js";
 const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 scene.append(renderer.domElement);
@@ -1407,6 +1408,38 @@ const trainSides = [];
 const wrap = texture(1024, 192, () => {}, true);
 wrap.emissiveMap = texture(1024, 192, () => {}).map;
 wrap.emissive.set(0xffffff);
+// Allocate the six panels only when the whole-train wrap first appears.
+// The drawing is the same every time, so it is only made once. way is how the
+// cars are mirrored, which also puts the slices in order when the train is on
+// its roof.
+let dogPanels, dogSlice;
+function dressChicagoDog(way) {
+  const count = trainSides.length;
+  dogSlice ??= chicagoDog(count, 1024 * carPitch / 5.56);
+  dogPanels ??= trainSides.map(() => {
+    const side = texture(1024, 192, () => {}, true);
+    side.emissiveMap = texture(1024, 192, () => {}).map;
+    side.emissive.set(0xffffff);
+    return side;
+  });
+  trainSides.forEach(({ face }, i) => {
+    const side = dogPanels[i];
+    const panel = (c) => dogSlice(c, way === 1 ? count - 1 - i : i);
+    for (const map of [side.map, side.emissiveMap]) {
+      const c = map.image.getContext("2d");
+      c.save();
+      if (way < 0) {
+        c.translate(1024, 0);
+        c.scale(-1, 1);
+      }
+      if (map === side.map) paintLivery(c, "hotdog", 0, 5010 + i, panel);
+      else paintGlow(c, "hotdog", 0, panel);
+      c.restore();
+      map.needsUpdate = true;
+    }
+    face.material = side;
+  });
+}
 let queue = [], wrapped = -1, lastPass = null;
 // The next train can be sent early, wearing a livery picked in advance.
 let nextWrap = null, trainSoon = false, headStart = 0;
@@ -1430,7 +1463,8 @@ cues.darkCar = () => (darkNext = true);
 function darkenCar(direction) {
   const before = darkCar;
   darkCar = -1;
-  if (darkNext || chance() < 1 / 7) {
+  // The hot dog stays whole, unless a dark car was asked for.
+  if (darkNext || (wrap.name !== "hotdog" && chance() < 1 / 7)) {
     // Not the wrapped car, and seldom the first.
     const others = [1, 2, 3, 4, 5].filter((i) => i !== wrapped);
     darkCar = wrapped !== 0 && chance() < 0.05
@@ -1445,7 +1479,7 @@ function darkenCar(direction) {
 }
 function lightCars(blink = 0) {
   trainSides.forEach(({ sides }, i) => {
-    for (const side of sides)
+    for (const side of dogPanels ? [...sides, dogPanels[i]] : sides)
       side.emissiveIntensity = wrap.emissiveIntensity * (i === darkCar ? blink : 1);
   });
 }
@@ -1467,6 +1501,12 @@ function dressTrain(pass, way, direction) {
     queue = queue.filter((name) => name !== nextWrap);
     nextWrap = null;
   } else wrap.name = queue.pop();
+  if (wrap.name === "hotdog") {
+    dressChicagoDog(way);
+    darkenCar(direction);
+    lastPass = pass;
+    return;
+  }
   // Any car but the one that carried it last time.
   wrapped = (wrapped + 1 + Math.floor(Math.random() * (trainSides.length - 1))) % trainSides.length;
   const { season } = weather.exterior;
@@ -3904,7 +3944,7 @@ function frame(now) {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=10").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=11").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();
