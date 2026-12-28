@@ -3,6 +3,7 @@ import { buildClassics } from "./skyline.js?v=1";
 import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
+import { buildPigeon } from "./pigeon.js?v=1";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
 import * as T from "./three/three.module.min.js";
@@ -1634,6 +1635,8 @@ const pane = new T.ShaderMaterial({
   uniforms: {
     night: { value: 0 }, lampOn: { value: 1 }, lampAt: { value: new T.Vector2(2, 2.8) },
     frost: { value: 0 }, rain: { value: 0 }, time: { value: 0 },
+    // A knock moves the reflections, and nothing that lies on the glass.
+    shake: { value: 0 },
   },
   vertexShader: `
     varying vec2 at;
@@ -1642,7 +1645,7 @@ const pane = new T.ShaderMaterial({
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
   fragmentShader: `
-    uniform float night, lampOn, frost, rain, time;
+    uniform float night, lampOn, frost, rain, time, shake;
     uniform vec2 lampAt;
     varying vec2 at;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
@@ -1662,7 +1665,7 @@ const pane = new T.ShaderMaterial({
     void main() {
       vec4 c = vec4(0.62, 0.8, 0.8, 0.035);
       // Slanted glare in the two outer thirds, clear of the middle.
-      float d = at.x + at.y * 0.55;
+      float d = at.x + at.y * 0.55 + shake;
       float glare = streak(d, -2.75, -1.75) + 0.8 * streak(d, -1.6, -1.42)
         + 0.9 * streak(d, 5.25, 6.0) + 0.7 * streak(d, 6.15, 6.3);
       glare *= smoothstep(1.4, 3.6, at.y);
@@ -1671,7 +1674,7 @@ const pane = new T.ShaderMaterial({
       float edge = min(5.72 - abs(at.x), at.y - 1.36);
       c = over(vec4(0.03, 0.03, 0.06, 0.3 * (1.0 - smoothstep(0.0, 0.3, edge))), c);
       // The lamp's glow, caught in the dark glass around it.
-      vec2 l = (at - lampAt) * vec2(0.7, 1.0);
+      vec2 l = (at - lampAt + vec2(shake, 0.0)) * vec2(0.7, 1.0);
       c = over(vec4(1.0, 0.62, 0.3, 0.3 * exp(-dot(l, l) * 1.1) * night * lampOn), c);
       if (rain > 0.0) {
         // Beads that sit still, and a few that gather and run.
@@ -1709,8 +1712,9 @@ const glazing = panel(room, pane, 0, 11.35, -1.7, 11.44, 20);
 // Snow gathers on the outer half of the frame, a little unevenly.
 const ledgeSnow = group(windowFrame);
 const settled = new T.MeshLambertMaterial({ color: 0xf1f5ff });
+const snowDepth = (i) => 0.034 + 0.012 * Math.sin(i * 1.7) + 0.009 * Math.sin(i * 0.6);
 for (let i = 0; i < 40; i++) {
-  const h = 0.034 + 0.012 * Math.sin(i * 1.7) + 0.009 * Math.sin(i * 0.6);
+  const h = snowDepth(i);
   box(ledgeSnow, settled, (i - 19.5) * 0.55, 1.355 + h / 2, -1.85, 0.55, h, 0.13);
 }
 merge(ledgeSnow);
@@ -2317,6 +2321,16 @@ merge(journal, [journalPage]);
 merge(deskLamp);
 merge(mug, steam);
 merge(room, [pass, mugShadow, glazing]);
+// Built after the merge, since the bird moves on its own.
+const pigeon = buildPigeon({
+  T, renderer, world, room, cam, glazing, requestDraw,
+  shadow: shadow(0, 0, 1, 1),
+  shake: pane.uniforms.shake,
+  ledge: (x) => 1.355 + (ledgeSnow.visible ? snowDepth(Math.round(x / 0.55 + 19.5)) : 0),
+  busy: () => Boolean(flight),
+  fair: () => !weather.exterior.rain && weather.exterior.night < 0.6,
+});
+cues.pigeon = pigeon.come;
 let bounce = -1;
 coffee.addEventListener("coffeestart", () => (bounce = elapsed));
 const outside = document.querySelector("#outside"),
@@ -3241,6 +3255,7 @@ function resize() {
   resizeCanvases();
   world.updateMatrixWorld();
   cam.updateMatrixWorld();
+  pigeon.place(tall, portrait);
   // Inset the mask within the opaque monitor bezel and clip below the sill.
   monitorClip.makeTranslation(0, 1.19, 0.64)
     .premultiply(pc.matrixWorld)
@@ -3373,6 +3388,7 @@ function frame(now) {
   cursor.visible =
     !(flight?.id === "projects" && flight.progress > 0) &&
     (paused || elapsed % 1.08 < 0.59);
+  pigeon.update(paused ? 0 : dt);
   const lift = paused
     ? 0
     : Math.sin(Math.PI * Math.min(1, (elapsed - bounce) / 0.52));
