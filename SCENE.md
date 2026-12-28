@@ -15,6 +15,7 @@ and navigation remain available if the renderer cannot start.
 - `js/lights.js` gives every office window the hours it is lit. A shader compares them with the clock, so the window atlas is never uploaded again. `js/nightlife.js` runs the airplanes and the window washers.
 - `js/pigeon.js` is the bird on the ledge and what startles it: a pointer coming close, or a tap nearby on a touch screen.
 - `js/weather.js` paints the sky and particles behind the transparent WebGL canvas. The visitor's local clock drives the seasonal daylight calculation and the room lights. Winter brings snow, spring rain on four days in ten, summer clear skies with occasional rain, and autumn falling leaves.
+- `js/holidays.js` holds what only turns up on certain days. `holidays` in `js/weather.js` names them by the visitor's own date, and `decorate()` in `js/office3d.js` puts them out: a jack-o'-lantern (October 31) or a small tree (December 24 and 25) in place of the lamp, and a party hat with fireworks at night (January 1). On March 17 `reflectSky()` dyes the river and `dress()` puts people in green. A new stand-in for the lamp returns its own light, name and size.
 - `js/panel.js` is the control panel. Type the Konami code at the desk (up, up, down, down, left, right, left, right, B, A) or swipe the eight directions on a touch screen. It loads on first use with `css/panel.css`, sets the time, season, sky and moon through `weather.ask()`, and brings on events through `cues`. Give a new event a cue and a button there.
 - `js/loop.js` handles sound and coffee notes. `js/office.js` handles motion preferences, dialogs, their addresses (`#projects`, `#about`, `#stats`) and CTA history.
 
@@ -46,7 +47,7 @@ The render loop sleeps in hidden tabs, when paused, and after a reading view set
 
 ## Checks
 
-`cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar`, `train`, `sparkle` and `closing`. The control panel has a button for each.
+`cues` in `js/office3d.js` brings on the rare events by name: `pigeon`, `gust`, `dog`, `washer`, `plane`, `darkCar`, `train`, `sparkle`, `fireworks` and `closing`. The control panel has a button for each.
 
 Open each object and return with the Desk button, Escape and the browser's Back button, then load each address directly. The monitor, notebook and card sparkle now and then on every visit, except while hovered. The moon follows the real lunar phase, so check a few dates at night.
 

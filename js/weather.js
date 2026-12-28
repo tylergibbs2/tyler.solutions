@@ -3,7 +3,11 @@
 const weather = (() => {
   const surface = document.querySelector("#sky");
   const sky = surface.getContext("2d");
-  let season, night, mode, day, hour, skyX, moonlight;
+  // By month and day, on the visitor's own calendar.
+  const holidays = {
+    "1-1": "newyear", "3-17": "patrick", "10-31": "halloween", "12-24": "christmas", "12-25": "christmas",
+  };
+  let holiday, season, night, mode, day, hour, skyX, moonlight;
   // What the control panel (js/panel.js) has asked for. The clock keeps running
   // from the time it was set to, and null leaves the rest to the calendar.
   const calendar = { shift: 0, season: null, mode: null, phase: null };
@@ -17,6 +21,7 @@ const weather = (() => {
     6 + 1.45 * Math.cos(((month - 5) * Math.PI) / 6);
   function update() {
     const now = new Date(Date.now() + asked.shift);
+    holiday = holidays[now.getMonth() + 1 + "-" + now.getDate()] ?? "";
     // A season that was asked for has the light of its middle month.
     const month = asked.season === null ? now.getMonth() : asked.season * 3;
     hour = now.getHours() + now.getMinutes() / 60;
@@ -310,7 +315,7 @@ const weather = (() => {
       return new Date(Date.now() + asked.shift);
     },
     get sky() {
-      return { mode, season, hour, phase: asked.phase ?? lunarPhase(this.now) };
+      return { mode, season, hour, holiday, phase: asked.phase ?? lunarPhase(this.now) };
     },
     lighting,
     get falling() {
@@ -319,6 +324,7 @@ const weather = (() => {
     get exterior() {
       return {
         season,
+        holiday,
         day,
         night,
         hour,

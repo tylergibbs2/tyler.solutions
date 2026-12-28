@@ -63,6 +63,14 @@ function build(cues, liveries) {
     dry();
     if (weather.exterior.night < 0.7) setHour(21);
   }
+  // Go to that day at this time of day, or back to today.
+  function celebrate(name, month, day, hour) {
+    const then = weather.now, today = new Date();
+    const already = weather.sky.holiday === name;
+    then.setFullYear(today.getFullYear(), month - 1, day);
+    weather.ask({ shift: already ? 0 : then - Date.now(), season: null, mode: null });
+    if (hour !== undefined && !already) setHour(hour);
+  }
   function daytime() {
     dry();
     if (weather.exterior.night > 0.1) setHour(13);
@@ -99,6 +107,12 @@ function build(cues, liveries) {
     })));
   const coming = "Next train is on its way";
 
+  const days = [
+    ["St. Patrick’s", "patrick", 3, 17], ["Halloween", "halloween", 10, 31],
+    ["Christmas", "christmas", 12, 25], ["New Year’s", "newyear", 1, 1, 0.01],
+  ];
+  const dayKeys = days.map(([label, ...day]) => press(label, () => celebrate(...day)));
+
   // ---------- The desk
   const lampKey = press("Lamp", () => lamp.click());
   const soundKey = press("Sound", () => sound.click());
@@ -119,11 +133,12 @@ function build(cues, liveries) {
       press("Water taxi", hidden("river", "Leaving the bridge")),
       press("Stay safe Lolla", hidden("tower", "On the Willis Tower")),
       press("Block game", hidden("hancock", "On the Hancock")),
+      press("Fireworks", run(() => { night(); cues.fireworks(); }, "Behind the skyline")),
     )),
-    set("Train", wraps, row(
+    el("div", { className: "stack" }, set("Train", wraps, row(
       press("Send a train", run(() => cues.train(wraps.value), coming)),
       press("With a dark car", run(() => { cues.darkCar(); cues.train(wraps.value); }, coming)),
-    )),
+    )), set("Holidays", row(...dayKeys))),
     set("Desk", row(
       press("Pigeon", run(cues.pigeon), "Press again to shoo it"),
       press("Sparkle", run(cues.sparkle)),
@@ -150,7 +165,7 @@ function build(cues, liveries) {
 
   // Keep every control in step with the scene, whoever changed it.
   function show() {
-    const { mode, season, hour, phase } = weather.sky;
+    const { mode, season, hour, phase, holiday } = weather.sky;
     const minutes = Math.round(hour * 60);
     if (document.activeElement !== time.input || Math.abs(time.input.value - minutes) > 5)
       time.input.value = minutes;
@@ -159,6 +174,7 @@ function build(cues, liveries) {
     moon.value.textContent = phases[Math.round(phase * 8) % 8];
     seasonKeys.forEach((key, i) => (key.ariaPressed = i === season));
     skyKeys.forEach((key, i) => (key.ariaPressed = Object.values(skies)[i] === mode));
+    dayKeys.forEach((key, i) => (key.ariaPressed = days[i][1] === holiday));
     lampKey.ariaPressed = lamp.ariaPressed;
     soundKey.ariaPressed = sound.ariaPressed;
     motionKey.ariaPressed = !document.body.classList.contains("paused");
@@ -218,7 +234,7 @@ function build(cues, liveries) {
   };
 
   show();
-  const style = el("link", { rel: "stylesheet", href: "css/panel.css?v=1" });
+  const style = el("link", { rel: "stylesheet", href: "css/panel.css?v=2" });
   style.onload = style.onerror = open;
   document.head.append(style);
   document.body.append(panel);

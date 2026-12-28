@@ -1,4 +1,4 @@
-import { callDog, pedestrians, traffic } from "./street.js?v=3";
+import { callDog, pedestrians, traffic } from "./street.js?v=4";
 
 // The near banks frame a channel in the river behind the double-leaf bridge.
 export function buildRiver({
@@ -672,9 +672,9 @@ export function buildRiver({
   const view = new T.Frustum();
   const projection = new T.Matrix4();
   let streetGlow = 0;
-  const outside = { season: 0, raining: false };
-  function light(glow, day, night, waterTint, snowing, season, raining) {
-    Object.assign(outside, { season, raining });
+  const outside = { season: 0, raining: false, wearGreen: false };
+  function light(glow, day, night, waterTint, snowing, season, raining, wearGreen) {
+    Object.assign(outside, { season, raining, wearGreen });
     foliage.forEach((m, i) => m.color.set(seasons[season][i]));
     for (const patch of litter) patch.visible = season === 1 || season === 3;
     for (const drift of drifts) drift.visible = snowing;

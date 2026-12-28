@@ -275,7 +275,8 @@ const accents = [0xd8573f, 0xe9bd33, 0x3f8f9c, 0xf0ece0, 0x7a5a97, 0x5d8a4e];
 const umbrellas = [0x1f222c, 0x1f222c, 0xc23c36, 0x2f5f9c, 0xe2b13a, 0x3f8a72, 0x8d5aa0];
 
 // Decide who someone is, then what they would wear in this weather.
-function dress(id, season, raining) {
+const greens = [0x1f8f4a, 0x2fae5a, 0x19703c, 0x58c26a];
+function dress(id, season, raining, wearGreen) {
   const r = (trait) => roll(id, trait);
   const person = {
     skin: pick(skins, r(1)), hair: pick(hairs, r(2)),
@@ -321,6 +322,12 @@ function dress(id, season, raining) {
     person.length = r(10) < 0.35 ? 0.09 : 0;
     person.scarf = r(11) < 0.38 ? pick(accents, r(12)) : 0;
     if (r(13) < 0.22) person.beanie = pick(knits, r(14));
+  }
+  // On St. Patrick's Day most people find something green to wear.
+  if (wearGreen && r(20) < 0.7) {
+    person.top = pick(greens, r(21));
+    if (person.skirt) person.legs = person.top;
+    if (!person.umbrella && !person.hood && r(22) < 0.45) person.beanie = pick(greens, r(23));
   }
   // Unquilted coats have a hem that the wind can lift, and some people have a
   // hat worth holding on to.
@@ -767,7 +774,7 @@ export function pedestrians(T, bank, side, crossing = false, trail, posts = []) 
   }
 
   let before = null;
-  return (time, glow, view, { season, raining }) => {
+  return (time, glow, view, { season, raining, wearGreen }) => {
     const dt = before === null ? 0 : clamp(time - before, 0, 0.1);
     before = clock = time;
     const { id, x, z, peak } = wind.direction;
@@ -782,10 +789,10 @@ export function pedestrians(T, bank, side, crossing = false, trail, posts = []) 
       const { at, z, who, pet } = walker;
       // Someone just out of view may still have a dog in it.
       if (!inView(view, at, z) && !(pet && inView(view, pet.x, pet.z))) continue;
-      const key = who + "," + season + "," + raining;
+      const key = who + "," + season + "," + raining + "," + wearGreen;
       if (walker.key !== key) {
         walker.key = key;
-        walker.look = dress(who, season, raining);
+        walker.look = dress(who, season, raining, wearGreen);
       }
       // Grow in at the far end instead of appearing.
       const scale = walker.trail ? smoothstep(z, -6.6, -5) : 1;

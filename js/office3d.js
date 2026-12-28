@@ -1,10 +1,11 @@
-import { buildRiver } from "./river.js?v=14";
+import { buildRiver } from "./river.js?v=15";
 import { buildClassics } from "./skyline.js?v=1";
 import { buildLights } from "./lights.js?v=1";
 import { buildNightlife, chance } from "./nightlife.js?v=1";
 import {
   paintNotes, paintPage, paintPolaroid, paintScraps, paintTab, scraps, shadeUnder,
 } from "./notebook.js?v=5";
+import { buildFireworks, buildHat, buildPumpkin, buildTree } from "./holidays.js?v=1";
 import { buildPigeon } from "./pigeon.js?v=1";
 import { createGame, FILLER, FLASH } from "./tetris.js?v=1";
 import { liveries, paintGlow, paintLivery } from "./liveries.js?v=1";
@@ -1047,11 +1048,22 @@ riverPaint.resetTransform();
 const baseRiver = riverPaint.getImageData(0, 0, 1024, 768);
 // The channel under the bridge is dark at night and open water by day.
 const channel = new T.Color();
-function reflectSky({ skyX, day, night, clouds, moonlight }) {
+function reflectSky({ skyX, day, night, clouds, moonlight, holiday }) {
   riverPaint.putImageData(baseRiver, 0, 0);
+  const dyed = holiday === "patrick";
+  if (dyed) {
+    // The plumbers' dye, kept to the ripples that are already there.
+    riverPaint.save();
+    for (const [blend, color] of [["color", "#1fd451"], ["screen", "#06501c"], ["overlay", "#45e06a40"]]) {
+      riverPaint.globalCompositeOperation = blend;
+      riverPaint.fillStyle = color;
+      riverPaint.fillRect(0, 0, 1024, 768);
+    }
+    riverPaint.restore();
+  }
   // The texture runs from z = -25 to 23, at 16 pixels to the unit.
   const open = day + 0.4 * (1 - day - night);
-  channel.set(0x141729).lerp(new T.Color(0x3f7695), open);
+  channel.set(dyed ? 0x0c2a1a : 0x141729).lerp(new T.Color(dyed ? 0x1f9a4c : 0x3f7695), open);
   const shade = riverPaint.createLinearGradient(0, 0, 0, 464);
   for (const [at, alpha] of [
     [0, 1 - 0.25 * open], [0.6, 1 - 0.38 * open], [0.7, 0.94 - 0.45 * open],
@@ -1566,7 +1578,7 @@ seed = officeSeed;
 
 function updateLighting() {
   const exterior = weather.exterior;
-  const { season, day, night, hour, clouds, snow, rain } = exterior;
+  const { season, day, night, hour, clouds, snow, rain, holiday } = exterior;
   river.frame(innerWidth / innerHeight);
   reflectSky(exterior);
   const dusk = 1 - day - night;
@@ -1602,8 +1614,8 @@ function updateLighting() {
   skyline.fog.near = cityCam.position.z + 6 * scale;
   skyline.fog.far = cityCam.position.z + scale * (78 - 13 * clouds - 6 * dusk);
   water.color.set(0xffdbcb).lerp(new T.Color(0xe5f4ff), day)
-    .lerp(new T.Color(0x727eac), night);
-  river.light(glow, day, night, water.color, snow, season, rain);
+    .lerp(new T.Color(holiday === "patrick" ? 0x9ab89a : 0x727eac), night);
+  river.light(glow, day, night, water.color, snow, season, rain, holiday === "patrick");
   ledgeSnow.visible = trainSnow.visible = snow;
   snowCover.value = pane.uniforms.frost.value = snow ? 1 : 0;
   pane.uniforms.rain.value = rain ? 1 : 0;
@@ -2013,6 +2025,7 @@ const light = new T.PointLight(0xffbe63, 6, 4);
 light.position.set(-0.49, 1.35, 0.21);
 deskLamp.add(light);
 target(".lamp", shade, 1.26, 0.79);
+const lampTarget = targets[targets.length - 1];
 
 
 const mug = group(room, 1.99, 1, 0.49);
@@ -2395,6 +2408,7 @@ merge(pc, [crt]);
 merge(journalPen);
 merge(journal, [journalPage]);
 merge(deskLamp);
+const lampParts = deskLamp.children.filter((o) => o.isMesh);
 merge(mug, steam);
 merge(room, [pass, mugShadow, glazing]);
 // Built after the merge, since the bird moves on its own.
@@ -2406,6 +2420,48 @@ const pigeon = buildPigeon({
   fair: () => !weather.exterior.rain && weather.exterior.night < 0.6,
 });
 cues.pigeon = pigeon.come;
+// Some days have their own lamp, or something else on the desk.
+const decorations = {};
+let holiday = "", stand = null, fireworks = null;
+const usualLamp = {
+  name: "Desk lamp", glow: light.color.getHex(), bulb: light.position.toArray(), power: 1,
+  object: lampTarget.object, size: [lampTarget.w, lampTarget.h],
+};
+function decorate() {
+  if (weather.exterior.holiday === holiday) return false;
+  ({ holiday } = weather.exterior);
+  for (const o of Object.values(decorations)) (o.object ?? o).visible = false;
+  const build = { halloween: buildPumpkin, christmas: buildTree }[holiday];
+  stand = null;
+  if (build) {
+    stand = decorations[holiday] ??= build({ T, texture });
+    const { object, middle } = stand;
+    if (!object.parent) {
+      deskLamp.add(object);
+      contact(object, 1.75, 1.75);
+      stand.middle = group(object, 0, middle, 0);
+    }
+    object.visible = true;
+  }
+  for (const part of lampParts) part.visible = !stand;
+  const { name, glow, bulb, size } = stand ?? usualLamp;
+  lamp.ariaLabel = name;
+  light.color.set(glow);
+  light.position.fromArray(bulb);
+  lampTarget.object = stand ? stand.middle : usualLamp.object;
+  [lampTarget.w, lampTarget.h] = size;
+  if (holiday === "newyear") {
+    const hat = decorations.newyear ??= buildHat({ T });
+    // Perched on the corner of the monitor.
+    hat.position.set(0.83, 2.1, 0.4);
+    hat.rotation.set(0.04, 0, -0.2);
+    pc.add(hat);
+    hat.visible = true;
+  }
+  return true;
+}
+const setOff = () => (fireworks ??= buildFireworks({ T, city, chance }));
+cues.fireworks = () => setOff().show();
 let bounce = -1;
 coffee.addEventListener("coffeestart", () => (bounce = elapsed));
 const outside = document.querySelector("#outside"),
@@ -3314,6 +3370,8 @@ function resize() {
   deskLamp.position.x = portrait ? 2.94 : 2.58;
   mug.scale.setScalar(tall ? 1.65 : 1);
   mug.position.set(tall ? 1.87 : portrait ? 2.24 : 1.68, 1, tall ? 0.82 : 0.49);
+  // Make room for the grin where the desk is narrow.
+  if (holiday === "halloween") mug.position.x -= tall ? 0.42 : portrait ? 0.3 : 0;
   mugShadow.position.set(mug.position.x, 1.003, mug.position.z);
   mugShadow.scale.setScalar(mug.scale.x);
   pass.position.set(
@@ -3349,7 +3407,8 @@ function resize() {
   // Mirror the lamp in the glass and find where the desk view meets it.
   const { x: lampX } = deskLamp.position, lampSize = deskLamp.scale.x;
   const eye = cam.position.clone().applyMatrix4(room.matrixWorld.clone().invert());
-  const bulbY = 1 + 1.6 * lampSize, bulbX = lampX - 0.44 * lampSize;
+  const [aside, above] = stand ? stand.bulb : [-0.44, 1.6];
+  const bulbY = 1 + above * lampSize, bulbX = lampX + aside * lampSize;
   const toGlass = (eye.z + 1.7) / (eye.z + 1.7 + deskLamp.position.z + 1.7);
   pane.uniforms.lampAt.value.set(eye.x + (bulbX - eye.x) * toGlass, eye.y + (bulbY - eye.y) * toGlass);
   for (const { button, object, w, h, exterior } of targets) {
@@ -3396,8 +3455,12 @@ document.addEventListener("visibilitychange", () => {
 document.addEventListener("motionchange", requestDraw);
 document.addEventListener("deskchange", requestDraw);
 updateLighting();
-document.addEventListener("scenechange", updateLighting);
+decorate();
 resize();
+document.addEventListener("scenechange", () => {
+  updateLighting();
+  if (decorate()) resize();
+});
 addEventListener("resize", resize);
 motion.hidden = false;
 let painted = false;
@@ -3445,7 +3508,8 @@ function frame(now) {
   monitorGlow.distance = (2.7 + 2.8 * spread) * room.scale.x * pc.scale.x;
   const lampScale = room.scale.x * deskLamp.scale.x;
   light.distance = 4 * lampScale;
-  light.intensity = lit ? (5 + night * 3) * lampScale ** 2 : 0;
+  const flame = stand ? stand.power * stand.light(lit, elapsed) : 1;
+  light.intensity = lit ? (5 + night * 3) * lampScale ** 2 * flame : 0;
   glassShade.color.set(lit ? 0xffffff : 0x94a4ab);
   bulb.color.set(lit ? 0xffec9a : 0x544134);
   pane.uniforms.night.value = night;
@@ -3513,6 +3577,12 @@ function frame(now) {
   renderer.clear();
   if (exterior) {
     nightlife.update(dt, paused, weather.exterior, coveredSides);
+    if (holiday === "newyear") setOff();
+    if (fireworks) {
+      const { night, rain, hour } = weather.exterior;
+      fireworks.update(dt, paused, holiday === "newyear" && night > 0.6 && !rain, hour,
+        0.425 * innerWidth / innerHeight * (27 + 78 * city.scale.x) / city.scale.x);
+    }
     drawExterior(paused);
     mask.visible = !flight;
     const clip = !flight && coveredRows + coveredSides > 0;
@@ -3541,7 +3611,7 @@ function frame(now) {
   const code = "up up down down left right left right".split(" ");
   const keys = [...code.map((way) => "arrow" + way), "b", "a"];
   let typed = 0, swiped = 0, from = null;
-  const open = () => import("./panel.js?v=1").then(({ toggle }) => toggle(cues, liveries));
+  const open = () => import("./panel.js?v=2").then(({ toggle }) => toggle(cues, liveries));
   document.addEventListener("keydown", ({ key, repeat }) => {
     if (repeat || !key) return;
     const pressed = key.toLowerCase();
