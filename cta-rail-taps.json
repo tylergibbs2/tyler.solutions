@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-27T12:22:26.202810",
-  "total_taps": 29,
+  "last_updated": "2026-12-28T15:08:31.092423",
+  "total_taps": 27,
   "rail_taps": [
     {
       "line": "Red",
@@ -188,20 +188,6 @@
       "line": "Blue",
       "station": "Lake Wells",
       "date": "2026-07-03T16:59:24+00:00",
-      "location_route": "Blue-Lake_Wells",
-      "original_location_route": "Blue-Lake_Wells"
-    },
-    {
-      "line": "Red",
-      "station": "SS Randolph-Washington",
-      "date": "2026-06-30T23:03:21+00:00",
-      "location_route": "Red-SS Randolph-Washington",
-      "original_location_route": "Red-SS Randolph-Washington"
-    },
-    {
-      "line": "Blue",
-      "station": "Lake Wells",
-      "date": "2026-06-30T22:57:58+00:00",
       "location_route": "Blue-Lake_Wells",
       "original_location_route": "Blue-Lake_Wells"
     }
