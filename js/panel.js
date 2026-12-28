@@ -69,13 +69,21 @@ function build(cues, liveries) {
   let borrowed = false;
   function celebrate(name) {
     const day = days.find(([, key]) => key === name);
-    const then = borrowed ? new Date() : weather.now, year = new Date().getFullYear();
+    const now = borrowed ? new Date() : weather.now, year = new Date().getFullYear();
     borrowed = day?.[2] !== undefined;
+    let to = null;
     if (day) {
-      const date = day[3] ? new Date(year, ...day[3]) : almanac.find(name, year);
-      then.setFullYear(year, date.getMonth(), date.getDate());
+      to = day[3] ? new Date(year, ...day[3]) : almanac.find(name, year, day[2] ?? 12);
+      // The last candle but one or two is worth waiting for.
+      while (name === "hanukkah" && almanac.hanukkahNight(to) < 7) {
+        const next = new Date(to);
+        next.setDate(to.getDate() + 1);
+        if (almanac.holidayOn(next) !== name) break;
+        to = next;
+      }
+      to.setHours(now.getHours(), now.getMinutes(), now.getSeconds());
     }
-    weather.ask({ shift: day ? then - Date.now() : 0, season: null, mode: null });
+    weather.ask({ shift: to ? to - Date.now() : 0, season: null, mode: null });
     if (borrowed) setHour(day[2]);
   }
   function daytime() {
@@ -121,10 +129,11 @@ function build(cues, liveries) {
   // where the first one the almanac finds in a year isn't the one to show.
   const days = [
     ["New Year’s", "newyear", 0.01], ["Lunar New Year", "lunar", 20.5], ["Valentine’s Day", "valentine"],
+    ["Leap Day", "leap"], ["Pi Day", "pi"],
     ["St. Patrick’s Day", "patrick", undefined, [2, 17]], ["April Fools’ Day", "fools"],
     ["May the 4th", "may4", 21.5], ["Pride", "pride"], ["Fourth of July", "july4", 21],
-    ["Birthday", "birthday"], ["Friday the 13th", "friday13"], ["Marathon", "marathon", 10],
-    ["Halloween", "halloween"], ["Thanksgiving", "thanksgiving"], ["Christmas", "christmas", undefined, [11, 25]],
+    ["Birthday", "birthday"], ["Friday the 13th", "friday13"], ["Programmer’s Day", "code", 20], ["Marathon", "marathon", 10],
+    ["Halloween", "halloween"], ["Thanksgiving", "thanksgiving"], ["Hanukkah", "hanukkah", 19], ["Christmas", "christmas", undefined, [11, 25]],
   ];
   const special = el("select", { ariaLabel: "Special day" },
     el("option", { value: "", textContent: "Today" }),

@@ -1004,8 +1004,7 @@ export function buildNote({ T, texture }) {
   return o;
 }
 
-// A rubber duck, about as tall as the bridge has room for.
-export function buildDuck({ T, city, clip }) {
+function duckling(T) {
   const parts = gather(T, painted(T));
   const yellow = 0xf7c92e, light = 0xffdc55, orange = 0xef7f22;
   const ball = new T.IcosahedronGeometry(1, 1);
@@ -1020,7 +1019,11 @@ export function buildDuck({ T, city, clip }) {
     parts.add(new T.IcosahedronGeometry(0.1, 0), 0x1b1922, 0.87, 1.5, side * 0.37);
     parts.add(new T.IcosahedronGeometry(0.035, 0), 0xffffff, 0.93, 1.55, side * 0.42);
   }
-  const duck = parts.mesh();
+  return parts.mesh();
+}
+// A rubber duck, about as tall as the bridge has room for.
+export function buildDuck({ T, city, clip }) {
+  const duck = duckling(T);
   duck.material.clippingPlanes = [clip];
   const ring = new T.Mesh(new T.RingGeometry(1.02, 1.2, 14),
     new T.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.4, depthWrite: false, clippingPlanes: [clip] }));
@@ -1044,4 +1047,122 @@ export function buildDuck({ T, city, clip }) {
       ring.scale.setScalar(1 + 0.04 * Math.sin(time * 1.5 + 2));
     },
   };
+}
+
+// ---------- Hanukkah
+// The menorah in place of the lamp. nightOf() says how many candles are out
+// tonight, beside the one in the middle that lights the others.
+export function buildMenorah({ T, nightOf }) {
+  const o = new T.Group();
+  const metal = new T.MeshPhongMaterial({ vertexColors: true, flatShading: true, specular: 0xffdfa5, shininess: 16 });
+  const parts = gather(T, metal);
+  const brass = 0xc38a34, deep = 0x8a5a22, level = 0.8;
+  parts.add(new T.CylinderGeometry(0.3, 0.36, 0.06, 8), deep, 0, 0.03, 0);
+  parts.add(new T.CylinderGeometry(0.17, 0.28, 0.06, 8), brass, 0, 0.09, 0);
+  parts.add(new T.CylinderGeometry(0.034, 0.05, level + 0.02, 6), brass, 0, 0.1 + (level + 0.02) / 2, 0);
+  parts.add(new T.OctahedronGeometry(0.075, 0), brass, 0, 0.19, 0);
+  // Four pairs of arms, each a half ring under the one before.
+  const spread = 0.185;
+  for (let i = 1; i <= 4; i++)
+    parts.add(new T.TorusGeometry(i * spread, 0.024, 5, 6 + i * 2, Math.PI), brass, 0, level, 0,
+      [0, 0, Math.PI], [1, 0.74, 1]);
+  // From right to left, as they are set out, with the middle one last.
+  const places = [4, 3, 2, 1, -1, -2, -3, -4].map((i) => [i * spread, level]).concat([[0, level + 0.15]]);
+  for (const [x, y] of places) {
+    parts.add(new T.CylinderGeometry(0.052, 0.03, 0.05, 7), brass, x, y + 0.015, 0);
+    parts.add(new T.CylinderGeometry(0.06, 0.06, 0.012, 7), deep, x, y + 0.045, 0);
+  }
+  const frame = parts.mesh();
+  frame.castShadow = true;
+  o.add(frame);
+  const tall = 0.2;
+  const crowd = (geometry, material) => {
+    const mesh = new T.InstancedMesh(geometry, material, places.length);
+    mesh.frustumCulled = false;
+    mesh.setColorAt(0, new T.Color());
+    o.add(mesh);
+    return mesh;
+  };
+  const candles = crowd(new T.CylinderGeometry(0.024, 0.026, tall, 6), new T.MeshLambertMaterial({ flatShading: true }));
+  const flames = crowd(new T.OctahedronGeometry(0.033, 0), new T.MeshBasicMaterial());
+  const cores = crowd(new T.OctahedronGeometry(0.017, 0), new T.MeshBasicMaterial({ color: 0xfff6cc }));
+  places.forEach((place, i) => {
+    candles.setColorAt(i, new T.Color(i === 8 ? 0xf6f0e0 : i % 2 ? 0xe8eef6 : 0x4f86c6));
+    flames.setColorAt(i, new T.Color(0xffb43c));
+  });
+  const at = new T.Matrix4(), turn = new T.Quaternion(), tip = new T.Euler(), spot = new T.Vector3(), size = new T.Vector3();
+  o.position.set(-0.16, 0, 0.02);
+  o.rotation.y = -0.16;
+  return {
+    object: o, name: "Menorah", glow: 0xffb35c, bulb: [-0.16, 1.15, 0.2], power: 0.6, size: [1.7, 1.35], middle: 0.68,
+    light(lit, time) {
+      const night = nightOf();
+      places.forEach(([x, y], i) => {
+        const there = i === 8 || i < night;
+        spot.set(x, y + 0.05 + tall / 2, 0);
+        candles.setMatrixAt(i, at.compose(spot, turn.identity(), size.setScalar(there ? 1 : 0)));
+        const burning = there && lit ? 1 : 0;
+        tip.set(0, 0, 0.09 * Math.sin(time * 4.7 + i * 2.1));
+        spot.y += tall / 2 + 0.05;
+        const lick = 1 + 0.13 * Math.sin(time * 8.7 + i * 1.7) + 0.08 * Math.sin(time * 13.9 + i);
+        flames.setMatrixAt(i, at.compose(spot, turn.setFromEuler(tip), size.set(0.85, 1.75 * lick, 0.85).multiplyScalar(burning)));
+        spot.y -= 0.012;
+        spot.z = 0.02;
+        cores.setMatrixAt(i, at.compose(spot, turn, size.set(0.8, 1.6 * lick, 0.8).multiplyScalar(burning)));
+      });
+      for (const mesh of [candles, flames, cores]) mesh.instanceMatrix.needsUpdate = true;
+      // Every night is brighter than the last.
+      return (0.75 + 0.09 * night) * (1 + 0.035 * Math.sin(time * 7.1) + 0.03 * Math.sin(time * 11.3));
+    },
+  };
+}
+
+// ---------- Pi Day
+// A whole pie, with the letter cut from the crust and the filling showing.
+export function buildPiPie({ T }) {
+  const parts = gather(T, painted(T));
+  parts.add(new T.CylinderGeometry(0.5, 0.36, 0.13, 14), 0x9aa3b5, 0, 0.065, 0);
+  parts.add(new T.CylinderGeometry(0.455, 0.47, 0.06, 14), 0xdca45a, 0, 0.15, 0);
+  parts.add(new T.CylinderGeometry(0.3, 0.45, 0.035, 14), 0xe6b56c, 0, 0.197, 0);
+  // The crimped edge.
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * 2 * Math.PI;
+    parts.add(new T.BoxGeometry(0.135, 0.06, 0.09), i % 2 ? 0xd4964a : 0xe9b968,
+      Math.sin(a) * 0.475, 0.163, Math.cos(a) * 0.475, [0, a, 0]);
+  }
+  // The letter: a wavy bar and two legs, in dark cherry with a lighter gloss.
+  const stroke = (points, width) => {
+    const shape = new T.Shape(), left = [], right = [];
+    points.forEach(([x, y], i) => {
+      const [px, py] = points[Math.max(0, i - 1)], [nx, ny] = points[Math.min(points.length - 1, i + 1)];
+      const l = Math.hypot(nx - px, ny - py) || 1, ox = -(ny - py) / l * width / 2, oy = (nx - px) / l * width / 2;
+      left.push([x + ox, y + oy]);
+      right.unshift([x - ox, y - oy]);
+    });
+    [...left, ...right].forEach(([x, y], i) => shape[i ? "lineTo" : "moveTo"](x, y));
+    shape.closePath();
+    return new T.ExtrudeGeometry(shape, { depth: 0.014, bevelEnabled: false }).rotateX(-Math.PI / 2);
+  };
+  const tilt = [0, -0.12, 0];
+  for (const [points, width] of [
+    [[[-0.25, 0.08], [-0.19, 0.15], [-0.08, 0.16], [0.25, 0.16]], 0.075],
+    [[[-0.085, 0.15], [-0.095, 0], [-0.15, -0.17]], 0.075],
+    [[[0.1, 0.15], [0.09, -0.08], [0.12, -0.16], [0.2, -0.15]], 0.075],
+  ]) parts.add(stroke(points, width), 0x8c1c2c, 0, 0.212, 0, tilt);
+  const pie = parts.mesh();
+  pie.castShadow = true;
+  const o = new T.Group();
+  o.add(pie);
+  return { object: o, wide: 1.2, food: true };
+}
+
+// ---------- Programmer's Day
+// A small rubber duck to explain the bug to.
+export function buildDeskDuck({ T }) {
+  const o = new T.Group(), duck = duckling(T);
+  duck.castShadow = true;
+  duck.scale.setScalar(0.24);
+  duck.rotation.y = -0.95;
+  o.add(duck);
+  return { object: o, wide: 0.75 };
 }

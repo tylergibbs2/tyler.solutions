@@ -85,7 +85,7 @@ export function buildCat({ T, gather, room, cam }) {
   }, { passive: true });
 
   return {
-    object: o,
+    object: o, wide: 1.05, deep: 0.8,
     place(tall, portrait) {
       o.scale.setScalar(tall ? 1.15 : portrait ? 0.95 : 0.86);
       o.position.set(tall ? 1.42 : portrait ? 1.2 : 1.06, 1.262, -1.4);

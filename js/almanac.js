@@ -3,7 +3,7 @@
 // A var, so that modules can also find it on window.
 var almanac = (() => {
   const fixed = {
-    "1-1": "newyear", "2-14": "valentine", "3-17": "patrick", "4-1": "fools", "5-4": "may4",
+    "1-1": "newyear", "2-14": "valentine", "2-29": "leap", "3-14": "pi", "3-17": "patrick", "4-1": "fools", "5-4": "may4",
     "7-4": "july4", "8-7": "birthday", "10-31": "halloween", "12-24": "christmas",
     "12-25": "christmas", "12-31": "newyear",
   };
@@ -57,6 +57,30 @@ var almanac = (() => {
     }
     return years.get(year);
   }
+  // Rosh Hashanah of a Hebrew year, as a day number. The calendar is all
+  // arithmetic: months of a fixed length since the first new moon, with the
+  // year put off when it would begin on the wrong day of the week or come out
+  // too long or short. After Dershowitz and Reingold.
+  const molad = (year) => {
+    const months = Math.floor((235 * year - 234) / 19);
+    const day = 29 * months + Math.floor((12084 + 13753 * months) / 25920);
+    return (3 * (day + 1)) % 7 < 3 ? day + 1 : day;
+  };
+  function roshHashanah(year) {
+    const [last, here, next] = [-1, 0, 1].map((i) => molad(year + i));
+    return here + (next - here === 356 ? 2 : here - last === 382 ? 1 : 0);
+  }
+  // Which night of Hanukkah it is, from 1 to 8, or 0. A night begins at about
+  // sunset the evening before, and its candles count until the next one.
+  function hanukkahNight(date) {
+    const year = date.getFullYear() + 3761, start = roshHashanah(year);
+    // Kislev 25, after Tishri and a Heshvan that is a day longer in some years.
+    const kislev = start + 30 + ((roshHashanah(year + 1) - start) % 10 === 5 ? 30 : 29) + 24;
+    const today = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+    // Day numbers here run 2,092,590 ahead of 1970.
+    const night = today - (kislev - 2092590) + (date.getHours() >= 16 ? 2 : 1);
+    return night >= 1 && night <= 8 ? night : 0;
+  }
   function holidayOn(date) {
     const year = date.getFullYear(), month = date.getMonth() + 1, day = date.getDate(), weekday = date.getDay();
     // Only ever one at a time. A date of its own comes first, then a day found
@@ -73,17 +97,22 @@ var almanac = (() => {
     // The marathon is on the second Sunday of October.
     if (month === 10 && weekday === 0 && day > 7 && day <= 14) return "marathon";
     if (month === 11 && weekday === 4 && day > 21 && day <= 28) return "thanksgiving";
+    // The 256th day of the year, which is a byte of them.
+    if (month === 9 && Math.round((new Date(year, month - 1, day) - new Date(year, 0, 1)) / 86400000) === 255)
+      return "code";
     if (weekday === 5 && day === 13) return "friday13";
     if (since > 0 && since < 14) return "lanterns";
+    if (month > 10 && hanukkahNight(date)) return "hanukkah";
     return "";
   }
-  // The first day of a year on which a holiday falls, at noon.
-  function find(name, year) {
-    for (let i = 1; i <= 366; i++) {
-      const date = new Date(year, 0, i, 12);
-      if (date.getFullYear() === year && holidayOn(date) === name) return date;
+  // The next day on which a holiday falls from the start of a year, at an hour
+  // of the day. Leap Day can be some years off.
+  function find(name, year, hour = 12) {
+    for (let i = 1; i < 366 * 8; i++) {
+      const date = new Date(year, 0, i, hour);
+      if (holidayOn(date) === name) return date;
     }
     return null;
   }
-  return { holidayOn, find, lunarNewYear };
+  return { holidayOn, find, lunarNewYear, hanukkahNight };
 })();
