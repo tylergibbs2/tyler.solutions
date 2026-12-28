@@ -361,80 +361,97 @@ for (let row = 0; row < 3; row++) {
 // Continuous ground under the skyline, with lower storefronts behind the L.
 box(city, 0x302a3b, 0, -2.4, -17, 78, 3.8, 14);
 for (let x = -32; x < 32; x += 3.4) {
+  // Seat storefronts on the far quay so its top cannot bury their windows.
   const h = 1.45 + random() * 1.23;
-  box(city, facade(11, 7, "#372734", 0.4), x, h / 2 - 1.34, -12.9, 3.38, h, 2);
-  box(city, 0x463546, x, h - 1.32, -12.9, 3.44, 0.16, 2.1);
+  box(city, facade(11, 7, "#372734", 0.4), x, h / 2 + 0.22, -12.9, 3.38, h, 2);
+  box(city, 0x463546, x, h + 0.24, -12.9, 3.44, 0.16, 2.1);
 }
 const dark = fixed(basic(0x121629)),
   trim = fixed(basic(0x49455b)),
   mast = fixed(basic(0xbdb6bf));
+function crossBraces(parent, width, height) {
+  for (const sign of [-1, 1]) {
+    box(parent, dark, 0, 0, 0.055, 0.083, Math.hypot(height, width) - 0.09, 0.06)
+      .rotation.z = sign * Math.atan(width / height);
+  }
+}
+
+function shadeReturn(canvas, cols, brightness) {
+  const ctx = canvas.getContext("2d");
+  const x = cols * 8;
+  const w = canvas.width - x;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(x, 0, w, canvas.height);
+  ctx.globalAlpha = brightness;
+  ctx.drawImage(canvas, 0, 0, w, canvas.height, x, 0, w, canvas.height);
+  ctx.globalAlpha = 1;
+}
+
+// The two faces share a floor grid and light animation. The flank samples
+// only the columns it needs, with less reflected and emitted light.
+function towerTier(g, wall, level, y) {
+  const { cols, shift, sideCols, h, taper = 0 } = level;
+  const width = cols * (taper ? 0.178 : 0.2);
+  const depth = sideCols * 0.2;
+  const mid = y + h / 2;
+  const flank = taper ? -1 : 1;
+  const coreWidth = taper ? level.w : width + 0.08;
+  const core = box(g, dark, shift, mid, 0, coreWidth, h, depth + 0.08);
+  const front = group(g, shift, mid, depth / 2 + 0.048);
+  const side = group(g, shift + flank * (coreWidth / 2 + 0.008), mid, 0);
+  side.rotation.set(0, flank * Math.PI / 2, flank * Math.atan(taper / (2 * h)), "ZYX");
+  if (taper) {
+    // Keep the glass rectangular inside the Hancock's sloping perimeter.
+    core.geometry = cube.clone();
+    const pos = core.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++)
+      pos.setX(i, pos.getX(i) * (1 - taper * pos.getY(i) / coreWidth));
+    crossBraces(front, coreWidth - 0.19, h);
+    crossBraces(side, depth, h);
+  }
+  const glassHeight = h - 0.2;
+  const facadePanel = panel(front, wall, 0, 0, 0, width, glassHeight);
+  const flankPanel = panel(side, wall, 0, 0, 0, depth, glassHeight);
+  // Put the shaded return in the same maps, keeping one draw per tier.
+  const split = cols / (cols + sideCols);
+  for (const plane of [facadePanel, flankPanel]) {
+    const uv = plane.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i);
+      uv.setX(i, plane === facadePanel ? u * split : split + u * (1 - split));
+    }
+  }
+  for (const map of [wall.map, wall.specularMap, wall.emissiveMap]) {
+    const source = map.image;
+    const canvas = document.createElement("canvas");
+    canvas.width = (cols + sideCols) * 8;
+    canvas.height = source.height;
+    canvas.getContext("2d").drawImage(source, 0, 0);
+    map.image = canvas;
+    shadeReturn(canvas, cols, map === wall.emissiveMap ? 0.46 : 0.62);
+  }
+  const capWidth = coreWidth - taper / 2 + (taper ? 0 : 0.06);
+  box(g, dark, shift, y + h - 0.05, 0, capWidth, 0.1, depth + 0.14);
+}
+
 function tower(key, x, levels) {
   const lights = [];
   const g = group(city, x, -1, -11);
   const willis = key === "tower";
   landmarks.push([g, x, willis ? -2.25 : 1.2]);
+  g.rotation.y = willis ? -0.29 : 0.31;
+  const height = levels.reduce((sum, tier) => sum + tier.h, 0);
   let y = 0;
-  for (const [w, h, shift] of levels) {
-    const cols = Math.round(w * 5),
-      rows = Math.round(h * 3.6);
-    const wall = facade(cols, rows, willis ? "#101426" : "#1d2132", 0.18);
-    const block = box(g, wall, shift, y + h / 2, 0, w, h, 1.9);
-    if (!willis) {
-      const geo = cube.clone();
-      const vertices = geo.attributes.position;
-      for (let i = 0; i < vertices.count; i++) {
-        vertices.setX(
-          i,
-          vertices.getX(i) * (1 - (0.27 * vertices.getY(i)) / w),
-        );
-      }
-      block.geometry = geo;
-    }
-    box(g, dark, shift, y + h, 0, w + (willis ? 0.02 : -0.11), 0.13, 1.93);
-    if (willis)
-      for (let i = 0; i <= cols; i += 2)
-        box(
-          g,
-          dark,
-          shift - w / 2 + (i * w) / cols,
-          y + h / 2,
-          0.97,
-          0.045,
-          h,
-          0.045,
-        );
-    if (willis) {
-      box(g, trim, shift - w / 2 + 0.018, y + h / 2, 0.984, 0.036, h, 0.04);
-      box(g, dark, shift, y + h - 0.22, 0.98, w, 0.21, 0.06);
-    } else
-      for (const side of [-1, 1]) {
-        box(
-          g,
-          dark,
-          (side * w) / 2,
-          y + h / 2,
-          0.98,
-          0.115,
-          h,
-          0.08,
-        ).rotation.z = side * Math.atan(0.135 / h);
-        box(
-          g,
-          dark,
-          0,
-          y + h / 2,
-          1.02,
-          0.116,
-          Math.hypot(h, w),
-          0.08,
-        ).rotation.z = side * Math.atan(w / h);
-      }
+  for (const level of levels) {
+    const { h, cols, rows } = level;
+    const wall = facade(cols, rows, willis ? "#1e2639" : "#222a40", 0.18);
+    towerTier(g, wall, level, y);
     const lit = wall.emissiveMap.image,
       ctx = lit.getContext("2d"),
       base = ctx.getImageData(0, 0, lit.width, lit.height);
     const pattern = Array.from({ length: rows * cols }, () => random());
     // Sweep down from the visible roof, leaving the geometry untouched.
-    const depth = levels.reduce((sum, [, height]) => sum + height, 0) - y - h;
+    const depth = height - y - h;
     let previous = -1;
     lights.push((time) => {
       if (time >= 0 && time < 9) wall.emissiveIntensity = 1.4;
@@ -458,12 +475,13 @@ function tower(key, x, levels) {
         ctx.fillStyle = pattern[j] < 0.51 ? "#ffab3c" : "#fff3b8";
         ctx.fillRect((j % cols) * 8 + 1, Math.floor(j / cols) * 10 + 2, 5, 5);
       }
+      shadeReturn(lit, cols, 0.46);
       wall.emissiveMap.needsUpdate = true;
     });
     y += h;
   }
   for (const side of [-1, 1]) {
-    const x = side * 0.51 + (willis ? -0.31 : 0);
+    const x = side * 0.51 + (willis ? -0.1 : 0);
     box(g, trim, x, y + 0.46, 0, 0.13, 0.92, 0.13);
     box(g, mast, x, y + 1, 0, 0.056, 1.94, 0.056);
     const tip = box(g, basic(0xff433f), x, y + 1.99, 0, 0.105, 0.105, 0.1);
@@ -485,18 +503,18 @@ function tower(key, x, levels) {
 }
 const towers = {
   tower: tower("tower", -6.8, [
-    [3.65, 5.4, 0],
-    [3.1, 2.7, -0.275],
-    [2.37, 1.96, 0.09],
-    [1.72, 2.15, -0.31],
-  ]),
-  hancock: tower("hancock", 10.1, [
-    [3.05, 2.16, 0],
-    [2.78, 2.16, 0],
-    [2.51, 2.16, 0],
-    [2.24, 2.16, 0],
-    [1.97, 2.16, 0],
-  ]),
+    // Front columns, floors, horizontal offset, side columns.
+    [18, 19, 0, 16],
+    [16, 10, -0.2, 13],
+    [12, 7, 0.2, 11],
+    [9, 8, -0.1, 8],
+  ].map(([cols, rows, shift, sideCols]) => ({
+    cols, rows, shift, sideCols, h: rows * 0.26 + 0.2,
+  }))),
+  hancock: tower("hancock", 10.1, [3.05, 2.78, 2.51, 2.24, 1.97].map((w) => ({
+    w, h: 2.16, shift: 0, taper: 0.27, rows: 8,
+    cols: Math.round(w * 5), sideCols: 8,
+  }))),
 };
 const water = texture(1024, 512, (c) => {
   const g = c.createLinearGradient(0, 0, 0, 512);
@@ -1027,21 +1045,29 @@ function displayScreen(note = "", command = "", scroll = 0) {
   c.fillStyle = "#90fcdc";
   c.font = "bold 43px monospace";
   const prompt = "> " + (command || "projects/");
-  c.fillText(prompt, 47, 344);
-  c.fillStyle = "#f7f3d4";
-  if (command) c.fillRect(52 + c.measureText(prompt).width, 312, 21, 37);
+  const promptX = 47;
+  c.fillText(prompt, promptX, 344);
+  const cursorX = promptX + c.measureText(prompt).width + 5;
+  if (command) {
+    c.fillStyle = "#f7f3d4";
+    c.fillRect(cursorX, 312, 21, 37);
+  } else {
+    // Align the blinking mesh's left edge with the typed command cursor.
+    cursor.position.x = (cursorX / c.canvas.width - 0.5) * crt.geometry.parameters.width
+      + cursor.geometry.parameters.width / 2;
+  }
   c.restore();
   c.fillStyle = "#0002";
   for (let j = 0; j < 468; j += 5) c.fillRect(0, j, 768, 2);
   screen.map.needsUpdate = true;
 }
-displayScreen();
 const monitorGlow = new T.PointLight(0x64deff, 0.4, 2.7);
 monitorGlow.position.set(0, 1.08, 1.04);
 pc.add(monitorGlow);
 screen.map.minFilter = T.LinearMipmapNearestFilter;
 const crt = panel(pc, screen, 0, 1.27, 0.762, 2.12, 1.29);
-const cursor = panel(crt, basic(0xf7f3d4), -0.076, -0.266, 0.002, 0.057, 0.1);
+const cursor = panel(crt, basic(0xf7f3d4), 0, -0.266, 0.002, 0.057, 0.1);
+displayScreen();
 const keyboard = group(pc, 0.06, 0.072, 1.32);
 bevel(keyboard, shell, 0, 0, 0, 2.36, 0.135, 0.75, 0.031);
 box(keyboard, black, 0, 0.062, 0, 2.26, 0.034, 0.64);
